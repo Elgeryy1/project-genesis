@@ -33,3 +33,8 @@ Lo aparcado y lo que necesita al propietario, con las órdenes exactas.
 - **Minimizar desde la barra de tareas y restaurar** está implementado (`minimize`/`restore` → scratchpad), pero la prueba automática no lo cubre: hace falta el ratón sobre la barra de tareas.
 - **Actualizaciones de Chrome.** Las sesiones no se actualizan. Hay que rehacer la plantilla periódicamente (`tools/dominios/navegador/plantilla.sh --rehacer`); falta un temporizador que lo haga solo.
 - **Arranque en el producto.** Hoy `genesis-shell --salida HDMI-1` se lanza a mano desde el escritorio. Falta integrarlo en `genesis-sesion` (inicio de sesión sin escritorio de Ubuntu).
+
+## Sesión (2026-12-05)
+- Instalar el nuevo `genesis-shell`/`genesis-sesion` y probar un arranque real (hoy solo `[SIMULADO]`).
+- Meter `tools/shell/probar-shell.sh` en CI (instalar sway en el runner).
+- El lanzador tenía dos VMs de navegador precalentadas a la vez (2 GB cada una): revisar que solo quede una.

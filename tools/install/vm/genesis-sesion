@@ -4,7 +4,10 @@
 #
 # La lanza /etc/profile.d/zz-genesis-sesion.sh al iniciar sesión el usuario
 # genesis en tty1 (inicio automático). Abre cage (compositor Wayland de una sola
-# ventana) con la VM de Windows a pantalla completa.
+# ventana) con la VM de Windows a pantalla completa o, en modo de gráficos
+# virtual y si está instalado, genesis-shell: Windows a pantalla completa y,
+# encima, las ventanas de los dominios aislados («Chrome (aislado)»).
+# Con ~/.genesis-sin-shell se vuelve a cage.
 #
 # - cage usa solo la GPU AMD (la que pinta el panel); la RTX no se toca.
 # - Registros en ~/.local/state/genesis/AAAAMMDD-HHMMSS/ (en el SSD), para poder
@@ -40,10 +43,30 @@ done
     ls /usr/lib/x86_64-linux-gnu/dri/ 2>&1 | tr '\n' ' '; echo
 } > "$DIR/entorno.txt" 2>&1
 
-# Una vuelta de cage + Windows. Devuelve el código de cage y deja el registro en $LOG.
+# Modo de gráficos de esta vuelta: el de /etc/genesis/vm.conf o el forzado.
+modo_vm() {
+    local m a
+    # shellcheck source=/dev/null
+    m=$(GENESIS_VM_GPU=; [ -r /etc/genesis/vm.conf ] && . /etc/genesis/vm.conf; echo "${GENESIS_VM_GPU:-virtual}")
+    m=${GENESIS_VM_GPU_FORZADO:-$m}
+    for a in "$@"; do case $a in GENESIS_VM_GPU_FORZADO=*) m=${a#*=} ;; esac; done
+    echo "$m"
+}
+
+SHELL_BIN=${GENESIS_SESION_SHELL:-/usr/local/bin/genesis-shell}
+APAGAR=${GENESIS_SESION_APAGAR:-systemctl poweroff}   # las pruebas lo cambian
+
+# Una vuelta de Windows: genesis-shell (modo virtual) o cage. Las dos devuelven
+# el código de Windows y dejan el registro en $LOG.
 vuelta() {   # vuelta NOMBRE_DEL_REGISTRO [VARIABLE=valor...]
     LOG="$DIR/$1"; shift
-    env "$@" cage -d -s -- /usr/local/bin/genesis-windows >"$LOG" 2>&1
+    if [ -x "$SHELL_BIN" ] && [ ! -e "$HOME/.genesis-sin-shell" ] && [ "$(modo_vm "$@")" = virtual ]; then
+        echo "compositor: genesis-shell ($(date -Is))" > "$LOG"
+        env "$@" GENESIS_SHELL_LOG="$LOG" "$SHELL_BIN" >>"$LOG" 2>&1
+    else
+        echo "compositor: cage ($(date -Is))" > "$LOG"
+        env "$@" cage -d -s -- /usr/local/bin/genesis-windows >>"$LOG" 2>&1
+    fi
     local rc=$?
     echo "cage terminó con código $rc ($(date -Is))" >> "$LOG"
     return $rc
@@ -83,7 +106,7 @@ done
 if [ "$RC" -eq 0 ]; then
     printf '\n  Windows se ha apagado. Apagando el equipo...\n'
     sync; sleep 2
-    systemctl poweroff
+    $APAGAR
     exit 0
 fi
 sync

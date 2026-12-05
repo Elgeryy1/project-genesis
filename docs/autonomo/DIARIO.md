@@ -77,3 +77,8 @@ Una entrada por bloque de trabajo. Etiquetas: `[MEDIDO]` (en el G14 real), `[SIM
   - Alt+F4: la VM se destruye en 0,7 s, contando la última revisión de descargas.
 - Orden de apilado resuelto (D-A12). Se esconde 0,6–1,0 s después de abrir la ventana delante; vuelve al instante al cerrarla, porque el testigo pasa al frente y manda `raise`.
 - Registro de eventos `covered`/`uncovered` en el agente y en el lanzador.
+
+### 2026-12-05 — genesis-sesion arranca genesis-shell
+- `genesis-sesion` usa ahora `genesis-shell` en modo virtual (y `cage` en modo RTX o con `~/.genesis-sin-shell`). `genesis-shell` sale con el código de Windows.
+- `tools/shell/probar-shell.sh`: 8/8 `[SIMULADO]` (sway headless, Windows y lanzador falsos, apagado sustituido por un `echo`). Aún no está en CI: necesita sway en el runner.
+- Sin instalar en `/usr/local/bin` todavía: la sesión en marcha usa la copia anterior.

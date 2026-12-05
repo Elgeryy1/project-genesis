@@ -20,7 +20,16 @@
 #                                  XWayland + wmctrl, como genesis-ver-windows)
 #   genesis-shell --sin-windows    sin la VM de Windows (pruebas de dominios)
 #   genesis-shell --dry-run        enseña la configuración y no arranca nada
-#   (en una consola sin escritorio, sway usa la pantalla directamente)
+#   (en una consola sin escritorio, sway usa la pantalla directamente; así lo
+#   abre genesis-sesion en el producto)
+#
+# Cuando Windows se apaga, el shell se cierra. En consola, genesis-shell sale
+# con el código de Windows, como hacía cage, para que genesis-sesion sepa si
+# apagar el equipo o avisar de un error.
+#
+# Variables: GENESIS_SHELL_LOG (registro de sway y de Windows; por defecto
+# $XDG_RUNTIME_DIR/genesis-shell/sway.log), GENESIS_LOG_DIR (registros de la VM),
+# GENESIS_SHELL_WINDOWS y GENESIS_SHELL_LANZADOR (rutas, para las pruebas).
 #
 # Los dominios los abre genesis-lanzador cuando Windows los pide (acceso de
 # Inicio «Chrome (aislado)»); a mano: genesis-navegador --shell.
@@ -41,6 +50,11 @@ done
 RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 D="$RUN/genesis-shell"
 COLOR=${GENESIS_SHELL_COLOR:-#e8590c}
+LOG=${GENESIS_SHELL_LOG:-$D/sway.log}
+WINDOWS=${GENESIS_SHELL_WINDOWS:-/usr/local/bin/genesis-windows}
+LANZADOR=${GENESIS_SHELL_LANZADOR:-/usr/local/bin/genesis-lanzador}
+LOGVM=${GENESIS_LOG_DIR:-$HOME/.local/state/genesis}
+case "$D$LOG$WINDOWS$LANZADOR$LOGVM" in *\'*) echo "genesis-shell: rutas con comillas no admitidas" >&2; exit 2 ;; esac
 [[ $COLOR =~ ^#[0-9a-fA-F]{6}$ ]] || { echo "genesis-shell: color no válido: $COLOR" >&2; exit 2; }
 
 config() {
@@ -74,20 +88,33 @@ for_window [app_id="^qemu"] floating disable
 exec sh -c 'printf %s "\$WAYLAND_DISPLAY" > "$D/wayland.tmp" && mv "$D/wayland.tmp" "$D/wayland"'
 EOF
     if [ -z "$SIN_WINDOWS" ]; then
-        # Entre comillas: sway parte las órdenes por las comas.
-        printf '%s\n' "exec 'env GENESIS_VM_GDK_BACKEND=wayland GENESIS_VM_DISPLAY=gtk,zoom-to-fit=on,show-menubar=off,window-close=off GENESIS_LOG_DIR=$HOME/.local/state/genesis /usr/local/bin/genesis-windows'"
+        # Windows, por un guion aparte (sway parte las órdenes por las comas).
+        printf '%s\n' "exec $D/windows.sh"
         # genesis-lanzador: atiende al agente de Windows (genesis.sesion/v1 por
         # vsock) y abre los dominios dentro de este mismo shell.
-        printf '%s\n' "exec /usr/local/bin/genesis-lanzador --shell-ipc $D/ipc.sock 2>> $HOME/.local/state/genesis/lanzador.log"
+        printf '%s\n' "exec $LANZADOR --shell-ipc $D/ipc.sock 2>> $LOGVM/lanzador.log"
     fi
 }
 
-if [ -n "$SECO" ]; then config; exit 0; fi
+# Windows dentro del shell: al apagarse deja su código y cierra el shell.
+guion_windows() {
+    cat <<EOF
+#!/bin/sh
+# Generado por genesis-shell.
+env GENESIS_VM_GDK_BACKEND=wayland GENESIS_VM_DISPLAY=gtk,zoom-to-fit=on,show-menubar=off,window-close=off \\
+    GENESIS_LOG_DIR='$LOGVM' '$WINDOWS' >> '$LOG' 2>&1
+echo \$? > '$D/windows-rc'
+exec swaymsg -s '$D/ipc.sock' exit
+EOF
+}
+
+if [ -n "$SECO" ]; then config; [ -z "$SIN_WINDOWS" ] && { echo "# $D/windows.sh:"; guion_windows; }; exit 0; fi
 if [ -e "$D/ipc.sock" ] && swaymsg -s "$D/ipc.sock" -t get_version >/dev/null 2>&1; then
     echo "genesis-shell ya está en marcha ($D)." >&2; exit 1
 fi
-rm -rf "$D"; mkdir -p "$HOME/.local/state/genesis"; mkdir -m 700 "$D"
+rm -rf "$D"; mkdir -p "$LOGVM"; mkdir -m 700 "$D"
 config > "$D/sway.conf"
+guion_windows > "$D/windows.sh"; chmod 700 "$D/windows.sh"
 export SWAYSOCK="$D/ipc.sock"
 ARGS=(--unsupported-gpu -c "$D/sway.conf")
 if [ -n "$SALIDA" ]; then
@@ -101,17 +128,23 @@ if [ -n "$SALIDA" ]; then
     # ventana «wlroots» nueva.
     ANTES=$(DISPLAY=${DISPLAY:-:0} wmctrl -l 2>/dev/null | awk '{print $1}')
     env -u WAYLAND_DISPLAY WLR_BACKENDS=x11 WLR_X11_OUTPUTS=1 DISPLAY="${DISPLAY:-:0}" \
-        setsid sway "${ARGS[@]}" > "$D/sway.log" 2>&1 < /dev/null &
+        setsid sway "${ARGS[@]}" >> "$LOG" 2>&1 < /dev/null &
     PID=$!
     for _ in $(seq 1 50); do
         W=$(DISPLAY=${DISPLAY:-:0} wmctrl -l 2>/dev/null | awk -v a="$ANTES" 'BEGIN {n = split(a, v, "\n"); for (i = 1; i <= n; i++) visto[v[i]] = 1}
             !($1 in visto) && / wlroots - / {print $1; exit}')
         [ -n "$W" ] && break; sleep 0.2
     done
-    [ -n "${W:-}" ] || { echo "genesis-shell: no aparece la ventana (ver $D/sway.log)" >&2; exit 1; }
+    [ -n "${W:-}" ] || { echo "genesis-shell: no aparece la ventana (ver $LOG)" >&2; exit 1; }
     DISPLAY=${DISPLAY:-:0} wmctrl -i -r "$W" -e "0,$((X + 40)),$((Y + 40)),-1,-1"
     DISPLAY=${DISPLAY:-:0} wmctrl -i -r "$W" -b add,fullscreen
     echo "genesis-shell en $SALIDA (PID $PID)."
     exit 0
 fi
-exec sway "${ARGS[@]}" > "$D/sway.log" 2>&1
+# En consola: sway ocupa la pantalla; al cerrarse, el código es el de Windows
+# (o el de sway si no llegó a arrancar).
+set +e
+sway "${ARGS[@]}" >> "$LOG" 2>&1
+RC=$?
+[ -z "$SIN_WINDOWS" ] && [ -s "$D/windows-rc" ] && RC=$(cat "$D/windows-rc")
+exit "$RC"
