@@ -1,0 +1,216 @@
+{
+  "model": "GA403WP",
+  "display_name": "ASUS ROG Zephyrus G14 (2025) GA403WP",
+  "bios_tested": [
+    "GA403WP.312"
+  ],
+  "provenance": [
+    "[MED] Modelo, BIOS 312, tres ventiladores (cpu, gpu, mid) y frecuencias 60/120 Hz: inventario Windows y configuración de G-Helper 0.291 del 2026-12-04.",
+    "[MED-config] Cotas de ventilador = curvas 'silent' que G-Helper guarda para este equipo (probablemente los valores de fábrica). Sustituir por los valores de fábrica leídos desde Linux (pwmN_enable=3) en el Hito 1.",
+    "[DOC] Rangos de potencia con cargador y con batería = entradas GA403W* (WM/WR/WW) de asus-armoury en Linux v7.4-rc5; el GA403WP no tiene entrada propia. Dynamic Boost 15 W y objetivo 75-87 °C según ASUS. Ver research/findings/ghelper-asus-linux.md.",
+    "[DOC] Límite de carga 60/80/100: regla IsChargeLimit6080 de G-Helper para GA403.",
+    "[DOC] requires_fan_curve: en los GA403W* el BIOS ignora PPT sin curva personalizada activa.",
+    "[PREV] Rutas sysfs: PPT y NV por asus-nb-wmi heredado (sin entrada armoury para GA403WP); dGPU y MUX por asus-armoury (6.19+). Pendiente de verificar en el kernel del laboratorio."
+  ],
+  "profiles": {
+    "silent": "silent",
+    "balanced": "balanced",
+    "turbo": "turbo",
+    "custom1": "balanced",
+    "custom2": "turbo"
+  },
+  "fans": [
+    "cpu",
+    "gpu",
+    "mid"
+  ],
+  "fan_curve": {
+    "points": 8,
+    "temp_min_c": 20,
+    "temp_max_c": 110,
+    "floor": {
+      "cpu": [
+        [
+          30,
+          0
+        ],
+        [
+          49,
+          0
+        ],
+        [
+          59,
+          3
+        ],
+        [
+          66,
+          12
+        ],
+        [
+          71,
+          20
+        ],
+        [
+          80,
+          28
+        ],
+        [
+          90,
+          34
+        ],
+        [
+          100,
+          41
+        ]
+      ],
+      "gpu": [
+        [
+          30,
+          0
+        ],
+        [
+          49,
+          0
+        ],
+        [
+          59,
+          4
+        ],
+        [
+          66,
+          17
+        ],
+        [
+          71,
+          27
+        ],
+        [
+          80,
+          35
+        ],
+        [
+          90,
+          40
+        ],
+        [
+          100,
+          45
+        ]
+      ],
+      "mid": [
+        [
+          30,
+          0
+        ],
+        [
+          49,
+          0
+        ],
+        [
+          59,
+          3
+        ],
+        [
+          66,
+          12
+        ],
+        [
+          71,
+          20
+        ],
+        [
+          80,
+          28
+        ],
+        [
+          90,
+          34
+        ],
+        [
+          100,
+          41
+        ]
+      ]
+    }
+  },
+  "power_limits": {
+    "spl_w": {
+      "min": 15,
+      "max": 80
+    },
+    "sppt_w": {
+      "min": 25,
+      "max": 80
+    },
+    "fppt_w": {
+      "min": 35,
+      "max": 80
+    },
+    "nv_dynamic_boost_w": {
+      "min": 5,
+      "max": 15
+    },
+    "nv_temp_target_c": {
+      "min": 75,
+      "max": 87
+    }
+  },
+  "power_limits_battery": {
+    "spl_w": {
+      "min": 15,
+      "max": 35
+    },
+    "sppt_w": {
+      "min": 25,
+      "max": 35
+    },
+    "fppt_w": {
+      "min": 35,
+      "max": 65
+    }
+  },
+  "ppt_requires_fan_curve": true,
+  "charge_limit": {
+    "min": 60,
+    "max": 100
+  },
+  "charge_limit_allowed": [
+    60,
+    80,
+    100
+  ],
+  "keyboard_backlight_levels": 4,
+  "refresh_rates_hz": [
+    60,
+    120
+  ],
+  "supports_overdrive": true,
+  "gpu": {
+    "has_dgpu": true,
+    "has_mux": true,
+    "ultimate_requires_reboot": true
+  },
+  "thermal_watchdog": {
+    "cpu_c": 98,
+    "gpu_c": 88,
+    "hold_s": 10
+  },
+  "sysfs": {
+    "platform_profile": "firmware/acpi/platform_profile",
+    "charge_limit": "class/power_supply/BAT1/charge_control_end_threshold",
+    "battery_dir": "class/power_supply/BAT1",
+    "ac_online": "class/power_supply/ACAD/online",
+    "dgpu_disable": "class/firmware-attributes/asus-armoury/attributes/dgpu_disable/current_value",
+    "gpu_mux_mode": "class/firmware-attributes/asus-armoury/attributes/gpu_mux_mode/current_value",
+    "spl_w": "devices/platform/asus-nb-wmi/ppt_pl1_spl",
+    "sppt_w": "devices/platform/asus-nb-wmi/ppt_pl2_sppt",
+    "fppt_w": "devices/platform/asus-nb-wmi/ppt_fppt",
+    "nv_dynamic_boost_w": "devices/platform/asus-nb-wmi/nv_dynamic_boost",
+    "nv_temp_target_c": "devices/platform/asus-nb-wmi/nv_temp_target",
+    "kbd_backlight": "class/leds/asus::kbd_backlight/brightness",
+    "hwmon_fan_curve_name": "asus_custom_fan_curve",
+    "hwmon_fan_rpm_name": "asus",
+    "hwmon_cpu_temp_name": "k10temp",
+    "fan_curve_temp_scale": "1"
+  }
+}

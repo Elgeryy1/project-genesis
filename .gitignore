@@ -25,7 +25,7 @@ Thumbs.db
 # - research/inputs/: encargo original y entradas sin modificar
 # - hardware/: datos medidos en bruto con identificadores del equipo (las capturas elegidas están en docs/assets/screenshots/)
 # - tools/install/interno/: instalación concreta del disco interno de este portátil
-forks/
+/forks/
 research/inputs/
-hardware/
+/hardware/
 tools/install/interno/

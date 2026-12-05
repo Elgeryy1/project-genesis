@@ -1,0 +1,784 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-genesis.invalid/api/hardware/genesis.hw.v1.schema.json",
+  "title": "genesis.hw/v1",
+  "description": "Esquema de los mensajes del Hardware Management Service. Especificación: docs/HARDWARE_API.md. Los rangos de cada modelo no están aquí: los da GetCapabilities y los aplica el servicio. Fuente de verdad del comportamiento: services/genesis-hwmgr/src/protocol.rs.",
+  "$defs": {
+    "profile": {
+      "enum": [
+        "silent",
+        "balanced",
+        "turbo",
+        "custom1",
+        "custom2"
+      ]
+    },
+    "gpu_mode": {
+      "enum": [
+        "eco",
+        "standard",
+        "optimized",
+        "ultimate"
+      ]
+    },
+    "fan": {
+      "enum": [
+        "cpu",
+        "gpu",
+        "mid"
+      ]
+    },
+    "curve_point": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temp_c": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "duty_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "temp_c",
+        "duty_pct"
+      ]
+    },
+    "auto_target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "$ref": "#/$defs/profile"
+        },
+        "gpu": {
+          "enum": [
+            "eco",
+            "standard"
+          ]
+        }
+      },
+      "required": [
+        "profile",
+        "gpu"
+      ]
+    },
+    "op_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "error_code": {
+      "enum": [
+        "unsupported_version",
+        "malformed",
+        "invalid_id",
+        "unknown_op",
+        "unauthorized",
+        "invalid_params",
+        "out_of_range",
+        "unsupported_on_model",
+        "rate_limited",
+        "busy",
+        "not_available",
+        "idempotency_conflict",
+        "precondition_failed",
+        "backend_failure",
+        "internal"
+      ]
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "id",
+        "op"
+      ],
+      "properties": {
+        "v": {
+          "const": "genesis.hw/v1"
+        },
+        "id": {
+          "$ref": "#/$defs/op_id"
+        },
+        "op": {
+          "enum": [
+            "GetCapabilities",
+            "GetPowerProfile",
+            "SetPowerProfile",
+            "GetGpuState",
+            "RequestGpuTransition",
+            "GetTransition",
+            "GetBatteryStatus",
+            "SetChargeLimit",
+            "GetFanTelemetry",
+            "GetFanCurves",
+            "SetFanCurve",
+            "ResetFanCurves",
+            "GetTemperatures",
+            "GetPowerConsumption",
+            "GetPowerLimits",
+            "SetPowerLimits",
+            "GetDisplayMode",
+            "SetDisplayMode",
+            "SetKeyboardBacklight",
+            "GetAutoPolicy",
+            "SetAutoPolicy"
+          ]
+        },
+        "params": {}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetCapabilities"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetPowerProfile"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetPowerProfile"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  }
+                },
+                "required": [
+                  "profile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetGpuState"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "RequestGpuTransition"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "target": {
+                    "$ref": "#/$defs/gpu_mode"
+                  }
+                },
+                "required": [
+                  "target"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetTransition"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "transition_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "transition_id"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetBatteryStatus"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetChargeLimit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "percent": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "description": "El modelo decide los valores admitidos (GA403WP: 60, 80, 100)"
+                  }
+                },
+                "required": [
+                  "percent"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetFanTelemetry"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetFanCurves"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  }
+                },
+                "required": [
+                  "profile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetFanCurve"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  },
+                  "fan": {
+                    "$ref": "#/$defs/fan"
+                  },
+                  "points": {
+                    "type": "array",
+                    "maxItems": 16,
+                    "items": {
+                      "$ref": "#/$defs/curve_point"
+                    }
+                  }
+                },
+                "required": [
+                  "profile",
+                  "fan",
+                  "points"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "ResetFanCurves"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  }
+                },
+                "required": [
+                  "profile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetTemperatures"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetPowerConsumption"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetPowerLimits"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  }
+                },
+                "required": [
+                  "profile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetPowerLimits"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  },
+                  "spl_w": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "sppt_w": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "fppt_w": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "nv_dynamic_boost_w": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "nv_temp_target_c": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  }
+                },
+                "required": [
+                  "profile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetDisplayMode"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetDisplayMode"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "refresh_hz": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "overdrive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "refresh_hz"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetKeyboardBacklight"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "level": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                },
+                "required": [
+                  "level"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "GetAutoPolicy"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "SetAutoPolicy"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "on_battery": {
+                    "$ref": "#/$defs/auto_target"
+                  },
+                  "on_ac": {
+                    "$ref": "#/$defs/auto_target"
+                  }
+                },
+                "required": [
+                  "on_battery",
+                  "on_ac"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "status"
+      ],
+      "properties": {
+        "v": {
+          "const": "genesis.hw/v1"
+        },
+        "id": {
+          "$ref": "#/$defs/op_id"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "pending",
+            "error"
+          ]
+        },
+        "result": {},
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/error_code"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "retry_after_ms": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "error"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "error"
+            ]
+          },
+          "else": {
+            "required": [
+              "id",
+              "result"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ]
+}

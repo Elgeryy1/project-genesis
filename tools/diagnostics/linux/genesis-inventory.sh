@@ -499,10 +499,10 @@ sec_system() {
     mdv "$SYS/class/dmi/id/board_name"; md "- **Placa (board_name):** $REPLY"
     mdv "$SYS/class/dmi/id/bios_version"; local bv=$REPLY
     mdv "$SYS/class/dmi/id/bios_date"; md "- **BIOS:** $bv ($REPLY)"
-    mdc "$cpu"; md "- **CPU:** $REPLY, $ncpu procesadores lógicos, svm: $([ $svm = 1 ] && echo sí || echo no)"
+    mdc "$cpu"; md "- **CPU:** $REPLY, $ncpu procesadores lógicos, svm: $([ "$svm" = 1 ] && echo sí || echo no)"
     md "- **Memoria total:** ${mem:-?} KiB"
     md "- **/dev/kvm (clase misc/kvm):** $([ -e "$SYS/class/misc/kvm" ] && echo presente || echo ausente)"
-    md "- **Ejecutado como root:** $([ $elevated = 1 ] && echo sí || echo no)"
+    md "- **Ejecutado como root:** $([ "$elevated" = 1 ] && echo sí || echo no)"
     md "- Números de serie, UUID y etiquetas de inventario del DMI: no se leen."
 }
 
@@ -613,7 +613,7 @@ sec_secureboot() {
     fi
     obj "$o"; emit "$REPLY"
 
-    md "- **Arranque UEFI:** $([ $efi = 1 ] && echo sí || echo no)"
+    md "- **Arranque UEFI:** $([ "$efi" = 1 ] && echo sí || echo no)"
     md "- **Secure Boot (variable EFI):** $(case $sb in 1) echo activado;; 0) echo desactivado;; *) echo 'no legible';; esac)"
     md "- **Modo de configuración (SetupMode):** $(case $sm in 1) echo sí;; 0) echo no;; *) echo 'no legible';; esac)"
     mdv "$SYS/kernel/security/lockdown"; md "- **Lockdown:** $REPLY"
@@ -661,13 +661,13 @@ sec_iommu() {
         mode="sin grupos: IOMMU desactivado en el firmware o en el kernel"
     elif [ "$nt" -eq 0 ]; then
         mode="desconocido: el kernel no expone el tipo de dominio"
-    elif [ $has_fq = 1 ]; then
+    elif [ "$has_fq" = 1 ]; then
         mode="no estricto (DMA-FQ, invalidación diferida)"; strict=false
-    elif [ $has_id = 1 ] && [ $has_dma = 0 ]; then
+    elif [ "$has_id" = 1 ] && [ "$has_dma" = 0 ]; then
         mode="paso directo (identity, iommu=pt)"; strict=false
-    elif [ $has_id = 1 ]; then
+    elif [ "$has_id" = 1 ]; then
         mode="mixto: hay grupos en identity"; strict=false
-    elif [ $has_dma = 1 ] && [ $has_other = 0 ]; then
+    elif [ "$has_dma" = 1 ] && [ "$has_other" = 0 ]; then
         mode="estricto (DMA)"; strict=true
     else
         mode="otro"
@@ -717,7 +717,7 @@ sec_iommu() {
         verdict="no evaluable: no se ve ninguna GPU NVIDIA en el bus (¿dgpu_disable=1 o IOMMU apagado?)"
     elif [ -z "${GRP[$rtx]:-}" ]; then
         verdict="no evaluable: la RTX no pertenece a ningún grupo IOMMU visible"
-    elif [ $acs = 1 ]; then
+    elif [ "$acs" = 1 ]; then
         verdict="no válido: hay pcie_acs_override en la línea de comandos"
     elif [ "$isolated" = true ]; then
         verdict="sí: la RTX y las funciones de su ranura están solas en su grupo"
@@ -730,7 +730,7 @@ sec_iommu() {
 
     md "- **Grupos:** $n. **Modo:** $mode."
     md "- **Parámetros IOMMU en la línea de comandos:** $(cmdline_matching iommu amd_iommu iommu.strict iommu.passthrough pcie_acs_override; [ ${#MATCHED[@]} -gt 0 ] && echo "${MATCHED[*]}" || echo ninguno)"
-    md "- **ACS override:** $([ $acs = 1 ] && echo 'SÍ (invalida P1)' || echo no)"
+    md "- **ACS override:** $([ "$acs" = 1 ] && echo 'SÍ (invalida P1)' || echo no)"
     md "- **P1 / GPU-0 (RTX sola en su grupo):** $verdict"
     [ ${#mates[@]} -gt 0 ] && md "  - Funciones de la misma ranura: ${mates[*]}"
     [ ${#bridges[@]} -gt 0 ] && md "  - Puentes PCI en el grupo (vfio los admite con pcieport): ${bridges[*]}"
@@ -1151,7 +1151,7 @@ sec_asus_input() {
     kvb o slash0b05_19b6 "$slash"
     obj "$o"; emit "$REPLY"
     md ""
-    md "- **0b05:19b6 (N-KEY / Slash, §8):** $([ $slash = 1 ] && echo presente || echo ausente)"
+    md "- **0b05:19b6 (N-KEY / Slash, §8):** $([ "$slash" = 1 ] && echo presente || echo ausente)"
     md "- Los eventos de las teclas Fn se comprueban en HW-4 con \`evtest\`; aquí solo se inventarían los dispositivos. No se recoge el campo Uniq."
 }
 
@@ -1377,6 +1377,8 @@ sec_lspci() {
         md "- lspci no está instalado."
         return 0
     fi
+    # $TMO es «timeout N» o vacío: se parte en palabras a propósito.
+    # shellcheck disable=SC2086
     out=$($TMO lspci -nnk 2>&1)
     kv o ran true
     kvs o command "lspci -nnk"

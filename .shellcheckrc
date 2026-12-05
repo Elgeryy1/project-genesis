@@ -1,0 +1,3 @@
+# Las secciones del inventario se llaman de forma indirecta (tabla ORDER y sec_<id>),
+# así que shellcheck ≥ 0.10 cree que esas funciones no se usan.
+disable=SC2329
