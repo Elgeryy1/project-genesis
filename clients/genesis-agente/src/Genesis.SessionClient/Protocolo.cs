@@ -37,7 +37,7 @@ public static partial class Protocolo
     public const uint PuertoVsock = 47810;
     public const int MaxTrama = 64 * 1024;
 
-    public static readonly string[] Eventos = ["raise", "minimize", "restore", "close"];
+    public static readonly string[] Eventos = ["raise", "minimize", "restore", "close", "covered", "uncovered"];
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex ColorValido();

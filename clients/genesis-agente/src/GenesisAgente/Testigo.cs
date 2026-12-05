@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using Genesis.SessionClient;
 
 namespace GenesisAgente;
@@ -15,6 +16,13 @@ namespace GenesisAgente;
 /// el marco allí. Si alguna vez se ve el área de cliente (el anfitrión aún no la
 /// ha cubierto), muestra el nombre y el color del dominio.
 /// </para>
+/// <para>
+/// Orden de apilado: el marco del anfitrión siempre queda por encima de
+/// Windows. Si otra ventana de Windows tapa al testigo (la de delante lo pisa,
+/// o cualquiera tapa al menos un 10 %), se manda <c>covered</c> y el anfitrión
+/// esconde el marco; con <c>uncovered</c> vuelve a su sitio sin quitar el foco.
+/// Mientras tanto se ve el testigo (nombre y color del dominio).
+/// </para>
 /// </summary>
 internal sealed class Testigo : Form
 {
@@ -22,6 +30,9 @@ internal sealed class Testigo : Form
     private readonly Residente _r;
     private readonly Color _color;
     private readonly System.Windows.Forms.Timer _aviso = new() { Interval = 30 };
+    private readonly System.Windows.Forms.Timer _vigia = new() { Interval = 250 };
+    private static readonly HashSet<IntPtr> Testigos = [];
+    private bool _tapado;
     private bool _cerrando;
     private bool _colocado;
     private FormWindowState _antes = FormWindowState.Normal;
@@ -44,6 +55,7 @@ internal sealed class Testigo : Form
         BackColor = Color.FromArgb(24, 24, 24);
         DoubleBuffered = true;
         _aviso.Tick += (_, _) => { _aviso.Stop(); Avisar(); };
+        _vigia.Tick += (_, _) => Vigilar();
     }
 
     protected override void OnLoad(EventArgs e)
@@ -55,6 +67,8 @@ internal sealed class Testigo : Form
         Location = new Point(_v.Rect.X - (c.X - Left), _v.Rect.Y - (c.Y - Top));
         ClientSize = new Size(_v.Rect.W, _v.Rect.H);
         _colocado = true;
+        Testigos.Add(Handle);
+        _vigia.Start();
         Activate();
         Avisar();
     }
@@ -86,7 +100,11 @@ internal sealed class Testigo : Form
         Invalidate();
         if (!_cerrando && WindowState != _antes)
         {
-            if (WindowState == FormWindowState.Minimized) _ = _r.Enviar(Protocolo.Evento(_v.Id, "minimize"));
+            if (WindowState == FormWindowState.Minimized)
+            {
+                _ = _r.Enviar(Protocolo.Evento(_v.Id, "minimize"));
+                _tapado = false;
+            }
             else if (_antes == FormWindowState.Minimized)
             {
                 _ = _r.Enviar(Protocolo.Evento(_v.Id, "restore"));
@@ -112,6 +130,38 @@ internal sealed class Testigo : Form
         _ = _r.Enviar(Protocolo.Movida(_v.Id, new Rect(c.X, c.Y, c.Width, c.Height)));
     }
 
+    private void Vigilar()
+    {
+        if (_cerrando || !_colocado || WindowState == FormWindowState.Minimized) return;
+        var t = Tapado();
+        if (t == _tapado) return;
+        _tapado = t;
+        _ = _r.Enviar(Protocolo.Evento(_v.Id, t ? "covered" : "uncovered"));
+        Registro.Escribir($"testigo {_v.Id}: {(t ? "tapado por otra ventana" : "a la vista")}");
+        if (!t)
+        {
+            _ultimo = Rectangle.Empty; // que el marco vuelva exactamente aquí
+            Avisar();
+        }
+    }
+
+    /// <summary>¿Lo tapa otra ventana de Windows que esté por encima?</summary>
+    private bool Tapado()
+    {
+        var yo = Win32.Marco(Handle);
+        var area = (long)yo.Width * yo.Height;
+        if (area <= 0) return false;
+        var delante = Win32.GetForegroundWindow();
+        for (var h = Win32.GetWindow(Handle, Win32.GwHwndPrev); h != IntPtr.Zero; h = Win32.GetWindow(h, Win32.GwHwndPrev))
+        {
+            if (Testigos.Contains(h) || !Win32.IsWindowVisible(h) || Win32.IsIconic(h) || Win32.Encubierta(h)) continue;
+            var i = Rectangle.Intersect(yo, Win32.Marco(h));
+            if (i.Width <= 0 || i.Height <= 0) continue;
+            if (h == delante || (long)i.Width * i.Height * 10 >= area) return true;
+        }
+        return false;
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!_cerrando)
@@ -129,13 +179,69 @@ internal sealed class Testigo : Form
     {
         _cerrando = true;
         _aviso.Stop();
+        _vigia.Stop();
+        Testigos.Remove(Handle);
         Close();
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _aviso.Dispose();
+        if (disposing)
+        {
+            _aviso.Dispose();
+            _vigia.Dispose();
+        }
         base.Dispose(disposing);
+    }
+}
+
+internal static class Win32
+{
+    public const uint GwHwndPrev = 3;
+    private const int DwmwaExtendedFrameBounds = 9;
+    private const int DwmwaCloaked = 14;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect32
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr h, uint orden);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr h);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsIconic(IntPtr h);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr h, out Rect32 r);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr h, int atributo, out Rect32 valor, int tamano);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr h, int atributo, out int valor, int tamano);
+
+    /// <summary>Ventanas que existen pero no se ven (aplicaciones de la Tienda ocultas, otros escritorios).</summary>
+    public static bool Encubierta(IntPtr h) => DwmGetWindowAttribute(h, DwmwaCloaked, out int v, sizeof(int)) == 0 && v != 0;
+
+    /// <summary>Rectángulo visible (sin los bordes invisibles de Windows 10/11).</summary>
+    public static Rectangle Marco(IntPtr h)
+    {
+        if (DwmGetWindowAttribute(h, DwmwaExtendedFrameBounds, out Rect32 r, Marshal.SizeOf<Rect32>()) != 0 && !GetWindowRect(h, out r))
+        {
+            return Rectangle.Empty;
+        }
+        return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 }
 

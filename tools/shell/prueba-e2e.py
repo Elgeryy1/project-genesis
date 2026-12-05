@@ -13,13 +13,15 @@ Con genesis-shell ya en marcha (Windows dentro y genesis-lanzador escuchando):
      testigo en Windows; con --aislamiento, que Windows no tiene los píxeles de
      Chrome (en su pantalla solo está el testigo) ni recibe lo que se teclea en
      Chrome (GetLastInputInfo, con control positivo tecleando en Windows);
-  5. maximiza y restaura con Win+Arriba/Abajo (la barra de título de Windows) y
+  5. abre una ventana de Windows delante de Chrome: el marco tiene que
+     esconderse (no taparla) y volver cuando se cierra;
+  6. maximiza y restaura con Win+Arriba/Abajo (la barra de título de Windows) y
      comprueba que Chrome sigue a la ventana;
-  6. con --descarga, baja un fichero real en ese Chrome y comprueba que llega a
+  7. con --descarga, baja un fichero real en ese Chrome y comprueba que llega a
      la cuarentena del anfitrión (0600, SHA-256 en el manifiesto); deja además
      el fichero de prueba EICAR en las descargas de la VM;
-  7. lo cierra desde Windows (Alt+F4) y comprueba que su VM desaparece;
-  8. con --descarga: pulsa «Guardar en Descargas» en el aviso de Windows (UI
+  8. lo cierra desde Windows (Alt+F4) y comprueba que su VM desaparece;
+  9. con --descarga: pulsa «Guardar en Descargas» en el aviso de Windows (UI
      Automation, desde la sesión del usuario) y comprueba que el fichero llega con el mismo SHA-256 y la marca
      de la Web, y que EICAR se queda bloqueado en la cuarentena.
 
@@ -293,6 +295,30 @@ def main() -> int:
     time.sleep(3)
     if a.captura:
         captura(a.captura)
+
+    # Orden de apilado: el usuario abre el Bloc de notas desde Inicio (una
+    # ventana que pasa al frente de verdad; las de procesos en segundo plano
+    # Windows las deja detrás de la activa y no tapan a Chrome).
+    a_la_vista = lambda: next((n.get("visible") for n in marcos() if n["pid"] == m["pid"]), None)
+    monitor("sendkey meta_l")
+    time.sleep(1.5)
+    teclas("notepad")
+    time.sleep(2.5)
+    t0 = time.monotonic()
+    monitor("sendkey ret")
+    escondido = esperar(lambda: a_la_vista() is False, 20, 0.2)
+    t_esc = time.monotonic() - t0
+    time.sleep(3)
+    sigue = a_la_vista() is False  # escondido mientras el Bloc de notas está delante
+    if a.captura:
+        monitor(f"screendump {a.captura.with_name(a.captura.stem + '-bloc.ppm')}")
+    monitor("sendkey alt-f4")  # cierra el Bloc de notas (vacío, no pregunta)
+    t0 = time.monotonic()
+    vuelve = esperar(lambda: a_la_vista() is True, 20, 0.2)
+    t_vuelve = time.monotonic() - t0
+    comprobar("el Bloc de notas delante esconde a Chrome y, al cerrarlo, vuelve",
+              bool(escondido) and sigue and bool(vuelve), f"se esconde en {t_esc:.1f} s; vuelve en {t_vuelve:.1f} s")
+    time.sleep(1)
 
     if a.aislamiento:
         q = next(n for n in arbol() if n.get("app_id") == "qemu")["rect"]

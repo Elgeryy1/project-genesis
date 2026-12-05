@@ -40,7 +40,7 @@ falla [MEDIDO 2026-12-05]. El agente usa `Socket.Connect` y `SocketSyncStream`
 |---|---|---|
 | `hello` | `version` = `genesis.sesion/v1`, `token`, `screen` {w,h} | Saludo. La pantalla de Windows se usa para traducir coordenadas |
 | `launch_app` | `app_id` (`^[a-z0-9][a-z0-9-]{0,31}$`) | Pide abrir una aplicación **del catálogo del anfitrión** |
-| `window_event` | `id`, `event` ∈ raise, minimize, restore, close | Se ha activado, minimizado, restaurado o cerrado el testigo en Windows |
+| `window_event` | `id`, `event` ∈ raise, minimize, restore, close, covered, uncovered | Se ha activado, minimizado, restaurado o cerrado el testigo en Windows. `covered`: otra ventana de Windows lo tapa (la de delante lo pisa, o cualquiera tapa ≥ 10 %) y el anfitrión esconde el marco. `uncovered`: el marco vuelve a su sitio sin quitar el foco a Windows |
 | `window_moved` | `id`, `rect` {x,y,w,h} | Nueva área de cliente del testigo, en píxeles de Windows. El anfitrión la recorta a la pantalla, la rechaza si queda por debajo de 64×64 y lleva allí el marco |
 | `download_decision` | `id`, `accept` (bool) | El usuario ha pulsado «Guardar en Descargas» o «Descartar» (o ha cerrado el aviso) |
 | `ping` | — | Responde `pong` |

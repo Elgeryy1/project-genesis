@@ -4,6 +4,12 @@ Formato basado en «Keep a Changelog». Versionado semántico cuando haya versio
 
 ## [Sin publicar]
 
+### Añadido (2026-12-05, Fase 5)
+- Orden de apilado: una ventana de Windows que tapa al testigo esconde el marco del dominio (`covered`/`uncovered`), y este vuelve a su sitio sin quitar el foco. Prueba de extremo a extremo con el Bloc de notas abierto desde Inicio: 23 de 23.
+
+### Corregido (2026-12-05, Fase 5)
+- `restore`/`raise` usaban `scratchpad show`, que esconde el marco si ya se veía. Ahora se mira antes si está visible.
+
 ### Añadido (2026-12-05, Fase 4b)
 - ClamAV en la cuarentena de descargas: lo infectado se queda sin permisos y no se ofrece a Windows.
 - Entrega a Windows con aprobación: aviso «Guardar en Descargas» del agente. Mensajes `download_*` en `genesis.sesion/v1`, transferencia por trozos con SHA-256 y marca de la Web.

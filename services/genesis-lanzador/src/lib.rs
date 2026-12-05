@@ -65,6 +65,12 @@ pub enum EventoVentana {
     Restore,
     /// «Cerrar ventana» en la barra de tareas: el anfitrión cierra la sesión.
     Close,
+    /// Otra ventana de Windows tapa al testigo (está delante y encima): el
+    /// marco se esconde para no taparla a ella.
+    Covered,
+    /// El testigo vuelve a estar a la vista: el marco reaparece, sin quitar
+    /// el foco a Windows.
+    Uncovered,
 }
 
 /// Mensajes del agente de Windows.
@@ -1048,5 +1054,29 @@ mod tests {
             data: base64(&[0xff; TROZO_DESCARGA]),
         };
         assert!(serde_json::to_vec(&m).unwrap().len() < 64 * 1024);
+    }
+
+    #[test]
+    fn tapado_y_destapado_solo_de_ventanas_propias() {
+        let mut c = sesion();
+        c.ventana_abierta(7);
+        for (txt, ev) in [
+            ("covered", EventoVentana::Covered),
+            ("uncovered", EventoVentana::Uncovered),
+        ] {
+            let m = format!(r#"{{"type":"window_event","id":7,"event":"{txt}"}}"#);
+            assert_eq!(
+                c.recibir(m.as_bytes(), 0),
+                vec![Accion::Ventana { id: 7, evento: ev }]
+            );
+            let otra = format!(r#"{{"type":"window_event","id":8,"event":"{txt}"}}"#);
+            assert!(matches!(
+                c.recibir(otra.as_bytes(), 0)[0],
+                Accion::Enviar(AlAgente::Error {
+                    code: CodigoError::UnknownWindow,
+                    ..
+                })
+            ));
+        }
     }
 }

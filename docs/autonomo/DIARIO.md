@@ -64,4 +64,16 @@ Una entrada por bloque de trabajo. Etiquetas: `[MEDIDO]` (en el G14 real), `[SIM
   - La prueba leía una línea del registro de una pasada anterior. Ahora filtra por la hora de Windows del inicio.
   - **Alt+F4 en Windows** llega al lanzador, que manda SIGTERM, y ese camino se saltaba la última revisión de descargas: lo recién descargado se perdía. `barrido_final()` sirve ahora para los dos finales, marco cerrado y SIGTERM.
 - `prueba-e2e.py --descarga --aislamiento`: **22 de 22** [MEDIDO].
-- Pruebas: Python 27, Rust 21 de la biblioteca del lanzador, .NET SessionClient 35.
+- Pruebas: Python 27, Rust 16 de la biblioteca del lanzador, .NET SessionClient 35.
+
+## 2026-12-05 21:25 — Fase 5: integración de extremo a extremo
+- Flujo completo medido en el G14 con la VM de Windows ya preparada (`prueba-e2e.py --descarga --aislamiento`, **23 de 23**):
+  - Inicio → «Chrome (aislado)» en 0,2–0,4 s;
+  - borde y testigo;
+  - el Bloc de notas delante esconde a Chrome y, al cerrarlo, vuelve;
+  - Windows no tiene su imagen ni sus teclas;
+  - descarga, cuarentena, antivirus y «Guardar»;
+  - maximizar y restaurar;
+  - Alt+F4: la VM se destruye en 0,7 s, contando la última revisión de descargas.
+- Orden de apilado resuelto (D-A12). Se esconde 0,6–1,0 s después de abrir la ventana delante; vuelve al instante al cerrarla, porque el testigo pasa al frente y manda `raise`.
+- Registro de eventos `covered`/`uncovered` en el agente y en el lanzador.

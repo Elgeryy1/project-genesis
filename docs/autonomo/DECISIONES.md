@@ -67,3 +67,13 @@ El compositor (`genesis-shell`, Fase 2) y el agente (Fase 3) se han hecho y prob
   - Le pone la marca de la Web (`ZoneId=3`).
 - **Antivirus.** ClamAV si está instalado. Lo infectado no se ofrece. Lo que no se ha podido analizar se ofrece, pero marcado como «no analizada», y decide el usuario: es la opción reversible, porque el fichero sigue en la cuarentena.
 - El aviso no quita el foco (`ShowWithoutActivation`): no interrumpe lo que hace el usuario.
+
+## D-A12 — Orden de apilado: el testigo dice si está tapado y el anfitrión esconde el marco (2026-12-05)
+- **Problema.** El marco del dominio está siempre por encima de la ventana de QEMU. Una ventana de Windows que pasa al frente (el Bloc de notas, el menú Inicio) quedaba debajo de Chrome.
+- **Solución.**
+  - El testigo mira cada 250 ms las ventanas que tiene encima en el orden de Windows. Cuenta como tapado si lo pisa la ventana de delante, o si cualquier ventana visible le tapa al menos un 10 %.
+  - No cuentan las ventanas encubiertas (DWM), los otros testigos ni los solapes pequeños: descripciones emergentes o el aviso de descargas en una esquina.
+  - Cuando cambia, manda `covered` o `uncovered`. El anfitrión lleva el marco al scratchpad o lo saca, sin quitar el foco a Windows.
+- **Por qué no recortar.** sway no puede recortar una ventana. Esconderla entera es lo seguro: nunca tapa a Windows. Mientras tanto se ve el testigo (nombre y color del dominio).
+- `scratchpad show` alterna (si el marco ya se ve, lo esconde) y el criterio `workspace=__i3_scratch` no encuentra las ventanas escondidas. Por eso el lanzador consulta `visible` en el árbol de sway antes de cada orden.
+- **Detalle de la prueba.** Una ventana abierta por un proceso en segundo plano (tarea programada) no pasa al frente: Windows la deja detrás de la activa, y no tapar a Chrome es lo correcto. La prueba abre el Bloc de notas desde Inicio con el teclado, como un usuario.

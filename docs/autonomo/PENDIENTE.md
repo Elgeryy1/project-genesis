@@ -28,7 +28,7 @@ Lo aparcado y lo que necesita al propietario, con las órdenes exactas.
 - La prueba de aislamiento supone que nadie usa el portátil durante la medida: cualquier entrada real daría un falso positivo.
 
 ## Ventanas de dominio dentro de Windows (Fase 3)
-- **Orden de apilado.** El marco del dominio siempre está por encima de Windows. Si otra ventana de Windows pasa al frente, Chrome la sigue tapando hasta que se minimiza. Siguiente idea: que el agente avise cuando el testigo deja de estar en primer plano (`WM_ACTIVATE` / `GetForegroundWindow`) y que el anfitrión mande el marco al scratchpad o lo recorte.
+- **Orden de apilado: resuelto (Fase 5, D-A12).** Si una ventana de Windows tapa al testigo, el marco se esconde, y vuelve cuando deja de taparlo. Queda una limitación: si la tapa solo en parte, se esconde Chrome entero (sway no recorta ventanas) y se ve el testigo con el nombre del dominio.
 - **Botones duplicados.** Chrome dibuja dentro sus propios botones de minimizar, maximizar y cerrar, además de los de la barra de Windows. Su X funciona (cierra la sesión); los otros dos no hacen nada dentro del marco.
 - **Minimizar desde la barra de tareas y restaurar** está implementado (`minimize`/`restore` → scratchpad), pero la prueba automática no lo cubre: hace falta el ratón sobre la barra de tareas.
 - **Actualizaciones de Chrome.** Las sesiones no se actualizan. Hay que rehacer la plantilla periódicamente (`tools/dominios/navegador/plantilla.sh --rehacer`); falta un temporizador que lo haga solo.

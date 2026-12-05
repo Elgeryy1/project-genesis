@@ -257,6 +257,15 @@ fn rects_en_shell(ipc: &Path, marco_pid: u32) -> Option<(Rect, Rect)> {
     Some((rect_de(qemu)?, rect_de(marco)?))
 }
 
+/// ¿Está el marco a la vista (no en el scratchpad)? `None` si no se encuentra.
+fn marco_visible(ipc: &Path, marco_pid: u32) -> Option<bool> {
+    let arbol: Value = serde_json::from_str(&swaymsg(ipc, &["-t", "get_tree", "-r"])?).ok()?;
+    let marco = buscar(&arbol, &|n| {
+        n.get("pid").and_then(Value::as_u64) == Some(marco_pid as u64)
+    })?;
+    marco.get("visible").and_then(Value::as_bool)
+}
+
 fn rect_por_defecto(p: Tamano) -> Rect {
     Rect {
         x: (p.w / 6) as i32,
@@ -626,16 +635,33 @@ fn evento(o: &Opciones, ventanas: &Ventanas, id: u64, ev: EventoVentana) {
     else {
         return;
     };
-    let criterio = format!("[pid={marco}]");
+    let c = format!("[pid={marco}]");
+    // «scratchpad show» alterna (si ya se ve, lo esconde): se mira antes.
+    let visible = marco_visible(&o.shell_ipc, marco);
+    let ipc = &o.shell_ipc;
     match ev {
         EventoVentana::Raise | EventoVentana::Restore => {
-            if ev == EventoVentana::Restore {
-                let _ = swaymsg(&o.shell_ipc, &[&format!("{criterio} scratchpad show")]);
+            if visible == Some(false) {
+                let _ = swaymsg(ipc, &[&format!("{c} scratchpad show")]);
             }
-            let _ = swaymsg(&o.shell_ipc, &[&format!("{criterio} focus")]);
+            let _ = swaymsg(ipc, &[&format!("{c} focus")]);
         }
-        EventoVentana::Minimize => {
-            let _ = swaymsg(&o.shell_ipc, &[&format!("{criterio} move scratchpad")]);
+        EventoVentana::Uncovered => {
+            eprintln!("genesis-lanzador: ventana {id} a la vista en Windows");
+            if visible == Some(false) {
+                // Reaparece donde estaba; el foco sigue en Windows.
+                let _ = swaymsg(ipc, &[&format!("{c} scratchpad show; [app_id=qemu] focus")]);
+            }
+        }
+        EventoVentana::Minimize | EventoVentana::Covered => {
+            if ev == EventoVentana::Covered {
+                eprintln!(
+                    "genesis-lanzador: ventana {id} tapada en Windows (marco visible: {visible:?})"
+                );
+            }
+            if visible == Some(true) {
+                let _ = swaymsg(ipc, &[&format!("{c} move scratchpad")]);
+            }
         }
         EventoVentana::Close => {
             // SAFETY: kill a un hijo nuestro con SIGTERM; genesis-navegador
