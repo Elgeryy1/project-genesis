@@ -4,6 +4,12 @@ This is the public summary of [`docs/MASTER_ROADMAP.md`](docs/MASTER_ROADMAP.md)
 
 Last synchronized with `PROJECT_STATUS.md`: **2026-12-05**.
 
+<p align="center">
+  <img src="docs/assets/roadmap.svg" alt="Project Genesis roadmap: milestones 0 to 12 in three phases (prove it on the G14, build the platform, harden and ship), their status, the architecture decision gates and the blockers" width="100%">
+</p>
+
+The diagram is generated from [`docs/assets/generate_roadmap.py`](docs/assets/generate_roadmap.py); update its data together with this file.
+
 ## How to read the checkboxes
 
 - `[x]` means `PROJECT_STATUS.md` records it as done, or as run and observed on the laptop. It does **not** mean validated: nothing in the project is validated yet.
@@ -43,7 +49,7 @@ Planned order: 0 → 1 → 2 → 3 → 5 (decides the architecture) → 4 → 6/
 - [x] Choose the license: GPL-3.0-only ([ADR-0010](docs/adr/0010-licencias.md), decided 2026-12-05)
 - [ ] Native Windows baselines: battery (BASE-1) and games (BASE-2)
 - [ ] Owner confirms the gate thresholds (G2, G4) **before** any measurement
-- [ ] Initialize the git repository and enable CI (`.github/workflows/ci.yml`)
+- [x] Initialize the git repository and enable CI (`.github/workflows/ci.yml`)
 - [ ] Final Windows license for the lab VM (a non-activated Windows 11 Pro is used for now)
 
 ### 1. G14 audit (H): done
@@ -115,6 +121,7 @@ Exit criterion: GPU-0 and HW-1.
 ### 12. Installable distribution (S): not started, on purpose
 
 - [ ] ISO, installer, diagnostics, compatibility and recovery. This comes only after the architecture is proven.
+- [ ] **Research: our own ultra-light host distribution.** Study moving the host from Ubuntu Server to a purpose-built, minimal Linux distribution (only the kernel, drivers and services Genesis needs) to leave as much CPU, memory, battery and GPU headroom as possible to the guests. Ubuntu 26.04 LTS stays the base until this research is measured against it; the decision needs the same gates (G2 performance, G4 battery) and must keep Secure Boot and signed updates. Requested by the owner on 2026-12-05.
 
 ## Decision gates
 

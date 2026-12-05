@@ -49,8 +49,9 @@ Nada está «Validado». Ubuntu arrancó por primera vez en el G14 el 2026-12-04
 | D5 | ¿Perfil Consola nativo en arranque dual? Exige disco o partición, licencia y cifrado propios | Único camino para Vanguard, FACEIT y Javelin | ADR-0012 |
 | D6 | ¿Segunda licencia de Windows para separar Personal y Gaming (fase 2)? | Separación Personal/Gaming | ADR-0004 |
 | D7 | Confirmar los umbrales de G2 (85 % FPS, 80 % 1 % low) y G4 (80 % de autonomía) **antes** de medir | No se ajustan después de ver los datos | `TEST_PLAN.md` §7 |
-| D8 | Inicializar git y decidir dónde se aloja (privado) | Activar la CI definida | `.github/workflows/ci.yml` |
+| D8 | ~~Inicializar git y decidir dónde se aloja (privado)~~. **Hecho el 2026-12-05**: repositorio privado `Elgeryy1/project-genesis` en GitHub, CI en verde | — | `.github/workflows/ci.yml` |
 | D9 | Base del Management OS. **Decidido por el propietario el 2026-12-04: Ubuntu 26.04 LTS**, sin comparar con Fedora. Confirma ADR-0002; OS-1 queda cancelado | Cerrada | `research/findings/ubuntu-vs-fedora.md` |
+| D10 | Investigar una **distribución Linux propia y muy ligera** para el anfitrión, en lugar de Ubuntu Server: solo el núcleo, los controladores y los servicios que necesita Genesis, para dejar el máximo de CPU, memoria, batería y GPU a los invitados. Pedido por el propietario el 2026-12-05. **Sin decidir**: D9 (Ubuntu 26.04 LTS) sigue vigente hasta medir la alternativa con las mismas puertas (G2, G4) y conservando Secure Boot y actualizaciones firmadas | Rendimiento y autonomía del anfitrión | Hito 12 |
 | — | Informativo: BitLocker está desactivado en el disco interno | El proyecto no lo cambia; si se quiere cifrar antes, guardar primero la clave de recuperación fuera del equipo | `RISKS.md` R18 |
 
 ## 4. Hitos
@@ -69,7 +70,7 @@ Nada está «Validado». Ubuntu arrancó por primera vez en el G14 el 2026-12-04
 | 9 G-Helper integrado | Prototipo de software | Ver §5 |
 | 10 Endurecimiento | Diseñado | |
 | 11 Uso real | No iniciado | |
-| 12 Distribución instalable | No iniciado | A propósito (encargo §27) |
+| 12 Distribución instalable | No iniciado | A propósito (encargo §27). Incluye la investigación de una distribución propia muy ligera que sustituya a Ubuntu Server (D10) |
 
 ## 5. Requisitos
 

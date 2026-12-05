@@ -139,7 +139,11 @@ Screenshots of the automated installation tests are kept in [`docs/assets/screen
 
 ## Roadmap
 
-Milestones, decision gates and their real status: [`ROADMAP.md`](ROADMAP.md). The detailed Spanish source is [`docs/MASTER_ROADMAP.md`](docs/MASTER_ROADMAP.md).
+<p align="center">
+  <a href="ROADMAP.md"><img src="docs/assets/roadmap.svg" alt="Project Genesis roadmap: milestones 0 to 12 in three phases (prove it on the G14, build the platform, harden and ship), their status, the architecture decision gates and the blockers" width="100%"></a>
+</p>
+
+Milestones, decision gates and their real status, item by item: [`ROADMAP.md`](ROADMAP.md). The detailed Spanish source is [`docs/MASTER_ROADMAP.md`](docs/MASTER_ROADMAP.md).
 
 ## Contributing
 

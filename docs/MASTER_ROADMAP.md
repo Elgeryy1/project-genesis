@@ -22,7 +22,7 @@ Hay dos líneas de trabajo (ADR-0009):
 | **9 — G-Helper integrado** | Fork, backend, telemetría, control físico, seguridad, experiencia | S + H | **G5** |
 | **10 — Endurecimiento** | Arranque, cifrado, inmutable, actualizaciones firmadas, recuperación, aislamiento | S + H | SEC-3, SEC-4, revisión independiente |
 | **11 — Uso real** | Uso diario cada vez más largo; registro de fricciones | H | STAB-6 |
-| **12 — Distribución instalable** | ISO, instalador, diagnóstico, compatibilidad, recuperación | S | — |
+| **12 — Distribución instalable** | ISO, instalador, diagnóstico, compatibilidad, recuperación. Investigar una distribución propia muy ligera para el anfitrión que sustituya a Ubuntu Server (D10) | S | — |
 
 Orden: 0 → 1 → 2 → 3 → 5 (decide la arquitectura) → 4 → 6/7/8 → 10 → 11 → 12. La línea S (broker, hwmgr, core, agente de Windows y fork de G-Helper) avanza en paralelo desde ya. Si una puerta falla, se aplica la escalera de `ARCHITECTURE.md` §5 y se registra un ADR.
 
