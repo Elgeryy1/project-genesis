@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# =============================================================================
+# genesis-ver-windows — Abre el Windows de Genesis en otra pantalla, a pantalla
+# completa (Project Genesis, Ubuntu con escritorio).
+#
+# QEMU 10.2 no deja elegir la pantalla de su ventana GTK y GNOME en Wayland no
+# deja colocar ventanas desde fuera. Así que la ventana se abre por XWayland
+# (GENESIS_VM_GDK_BACKEND=x11) y se mueve con wmctrl a la pantalla pedida,
+# por nombre de conector (el que da «xrandr --listmonitors»), y se pone a
+# pantalla completa allí. Si la pantalla no existe, Windows se abre en una
+# ventana normal donde diga GNOME.
+#
+# Uso (como el usuario del escritorio):
+#   genesis-ver-windows [CONECTOR]        por defecto HDMI-1
+#   genesis-ver-windows --listar          pantallas disponibles
+# Apagar: desde Windows (Inicio → Apagar). Registros en ~/.local/state/genesis/.
+# =============================================================================
+set -uo pipefail
+export DISPLAY=${DISPLAY:-:0}
+for o in wmctrl xrandr; do
+    command -v "$o" >/dev/null || { echo "genesis-ver-windows: falta $o (sudo apt install wmctrl x11-xserver-utils)." >&2; exit 2; }
+done
+if [ "${1:-}" = --listar ]; then xrandr --listmonitors; exit 0; fi
+SALIDA=${1:-HDMI-1}
+
+# «1: +HDMI-1 3840/520x2160/290+3456+0  HDMI-1» → x=3456, y=0
+GEO=$(xrandr --listmonitors | awk -v s="$SALIDA" '$NF == s {print $3}')
+X=""; Y=""
+if [[ $GEO =~ ^[0-9]+/[0-9]+x[0-9]+/[0-9]+\+([0-9]+)\+([0-9]+)$ ]]; then
+    X=${BASH_REMATCH[1]}; Y=${BASH_REMATCH[2]}
+else
+    echo "genesis-ver-windows: no encuentro la pantalla «$SALIDA»; se abre donde diga GNOME." >&2
+    xrandr --listmonitors >&2
+fi
+
+if pgrep -f 'process=genesis-windows' >/dev/null; then
+    echo "genesis-ver-windows: Windows ya está en marcha." >&2
+    exit 4
+fi
+LOGD="$HOME/.local/state/genesis"
+mkdir -p "$LOGD"
+GENESIS_VM_GDK_BACKEND=x11 GENESIS_LOG_DIR="$LOGD" \
+    setsid /usr/local/bin/genesis-windows >>"$LOGD/genesis-windows.log" 2>&1 < /dev/null &
+
+# La ventana de QEMU se llama «QEMU (Windows)».
+V=""
+for _ in $(seq 1 40); do
+    V=$(wmctrl -l | awk '/QEMU \(Windows\)/ {print $1; exit}')
+    [ -n "$V" ] && break
+    sleep 0.5
+done
+[ -n "$V" ] || { echo "genesis-ver-windows: no aparece la ventana de QEMU; ver $LOGD." >&2; exit 3; }
+if [ -n "$X" ]; then
+    wmctrl -i -r "$V" -b remove,maximized_vert,maximized_horz
+    wmctrl -i -r "$V" -e "0,$((X + 40)),$((Y + 40)),1280,720"
+    sleep 0.5
+    wmctrl -i -r "$V" -b add,fullscreen
+    echo "Windows abierto a pantalla completa en $SALIDA."
+else
+    echo "Windows abierto."
+fi

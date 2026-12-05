@@ -9,8 +9,8 @@
 #      2026-12-04: la clave de recuperación no está guardada en ningún sitio y el
 #      SSD del anfitrión no va cifrado; si cambiara el TPM virtual, Windows
 #      quedaría bloqueado).
-#   1. Controladores virtio y agentes (virtio-win-guest-tools): disco, red,
-#      pantalla, balón de memoria, vsock, agente de QEMU y de SPICE.
+#   1. Controladores virtio (virtio-win-gt-x64.msi): disco, red, pantalla,
+#      balón de memoria, vsock; y el agente de QEMU. Sin agente de SPICE.
 #   2. Servicio de Looking Glass B8-rc1 (para ver la RTX en el panel).
 #   3. G-Helper de Genesis: el de siempre, pero sus órdenes de hardware van al
 #      anfitrión Ubuntu (genesis-hwmgr) en vez de al firmware. Arranca al iniciar
@@ -21,6 +21,14 @@
 # =============================================================================
 $ErrorActionPreference = 'Continue'
 $S = $PSScriptRoot
+# Sin permisos de administrador no se instala nada: cada instalador pediría su
+# propio aviso de UAC por detrás y se quedaría esperando (G14, 2026-12-05).
+$yo = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $yo.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host 'ERROR: setup.ps1 necesita permisos de administrador (aviso de UAC).'
+    Start-Sleep -Seconds 30
+    exit 1
+}
 New-Item -ItemType Directory -Force 'C:\Genesis' | Out-Null
 Start-Transcript -Path 'C:\Genesis\setup.log' -Append | Out-Null
 function Paso($t) { Write-Host "`n==== $t  [$(Get-Date -Format s)]" }
@@ -36,11 +44,20 @@ reg add 'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker' /v PreventDeviceEncryp
 Paso '1. Controladores virtio y agentes'
 # Los controladores de virtio-win van firmados por Microsoft (WHCP): no hace falta
 # añadir ningún editor de confianza.
-$gt = Join-Path $S 'virtio-win-guest-tools.exe'
-if (Test-Path $gt) {
-    $p = Start-Process $gt -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
-    Write-Host "virtio-win-guest-tools: código $($p.ExitCode)"
-} else { Write-Host 'AVISO: falta virtio-win-guest-tools.exe' }
+# MSI sueltos en vez de virtio-win-guest-tools.exe: el paquete completo se quedó
+# colgado más de 45 min con /quiet en el G14 (2026-12-05) y además instala el
+# agente de SPICE, un canal paralelo que la arquitectura quita. Cada instalador
+# tiene un límite de 10 minutos.
+function Instalar-Msi($rel) {
+    $f = Join-Path $S $rel
+    if (-not (Test-Path $f)) { Write-Host "AVISO: falta $rel"; return }
+    $n = Split-Path $f -Leaf
+    $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$f`"", '/qn', '/norestart', '/l*v', "C:\Genesis\$n.log" -PassThru
+    if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host "AVISO: $n no terminó en 10 minutos" }
+    else { Write-Host "${n}: código $($p.ExitCode)" }
+}
+Instalar-Msi 'virtio-win-gt-x64.msi'
+Instalar-Msi 'guest-agent\qemu-ga-x86_64.msi'
 # Por si algún dispositivo no lo cubre el instalador: todos los .inf de Windows 11 x64.
 Get-ChildItem "$S\virtio" -Recurse -Filter *.inf -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -match '\\w11\\amd64\\' } |

@@ -6,11 +6,11 @@
 # El disco de Windows viene cifrado con BitLocker (cifrado automático de
 # Windows 11), así que no se puede preparar desde fuera. En su lugar:
 #   1. Hace un CD virtual (etiqueta GENESIS) con setup.ps1, go.cmd,
-#      virtio-win-guest-tools.exe, los controladores de Windows 11 x64 de la ISO
+#      los MSI de virtio-win y del agente de QEMU, los controladores de Windows 11 x64 de la ISO
 #      de virtio-win, el instalador de Looking Glass y el G-Helper de Genesis.
 #   2. Arranca Windows con ese CD (sin pantalla, red e1000e) y, cuando ha
-#      iniciado sesión, escribe en «Ejecutar» d:\go.cmd y lo lanza como
-#      administrador (Ctrl+Mayús+Intro y «Sí» en el aviso), con capturas para
+#      iniciado sesión, escribe en «Ejecutar» d:\go.cmd y lo lanza;
+#      go.cmd pide ser administrador y se pulsa «Sí» en el aviso de UAC, con capturas para
 #      comprobar cada paso. setup.ps1 quita BitLocker, instala todo y apaga.
 #   3. Si Windows se apaga solo, deja /var/lib/genesis/vm/invitado-preparado (a
 #      partir de ahí genesis-windows usa virtio-net). Las comprobaciones de
@@ -32,7 +32,7 @@ R=/run/genesis-invitado
 PID=""
 limpiar() { trap - ERR; set +e; [ -n "$PID" ] && kill "$PID" 2>/dev/null; sleep 2
     pkill -f 'process=genesis-windows' 2>/dev/null
-    mountpoint -q "$MNT$R/genesis.iso" && umount "$MNT$R/genesis.iso"
+    mountpoint -q "$MNT$R/genesis.iso" && { umount "$MNT$R/genesis.iso" || umount -l "$MNT$R/genesis.iso"; }
     mountpoint -q "$T/iso" && umount "$T/iso"; rm -rf "$T"; desmontar_raiz; }
 trap 'echo "ERROR en la línea $LINENO: $BASH_COMMAND" >&2' ERR
 trap limpiar EXIT
@@ -44,7 +44,9 @@ montar_raiz
 pgrep -f 'process=genesis-windows' >/dev/null && parada "la VM está en marcha."
 mkdir -p "$T/cd/virtio" "$T/iso"
 mount -o loop,ro "$VISO" "$T/iso"
-cp "$T/iso/virtio-win-guest-tools.exe" "$T/cd/"
+mkdir -p "$T/cd/guest-agent"
+cp "$T/iso/virtio-win-gt-x64.msi" "$T/cd/"
+cp "$T/iso/guest-agent/qemu-ga-x86_64.msi" "$T/cd/guest-agent/"
 ( cd "$T/iso" && find . -type d -path '*/w11/amd64' ) | while read -r d; do
     mkdir -p "$T/cd/virtio/$d"; cp -r "$T/iso/$d/." "$T/cd/virtio/$d/"
 done
@@ -53,7 +55,11 @@ unzip -q -o "$LGZIP" looking-glass-host-setup.exe -d "$T/cd"
 cp "$GH" "$T/cd/GHelper.exe"
 # PowerShell 5.1 lee como UTF-8 los .ps1 con BOM; .cmd con finales CRLF.
 printf '\xef\xbb\xbf' > "$T/cd/setup.ps1"; sed 's/\r$//; s/$/\r/' "$AQUI/invitado/setup.ps1" >> "$T/cd/setup.ps1"
-printf '@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%%~dp0setup.ps1"\r\n' > "$T/cd/go.cmd"
+# go.cmd pide la elevación de forma explícita (aviso de UAC en primer plano):
+# en Windows 11 25H2, Ctrl+Mayús+Intro en «Ejecutar» no elevaba (2026-12-05) y
+# setup.ps1 corría sin permisos; el instalador pedía UAC por detrás y se quedaba
+# esperando.
+printf '@echo off\r\npowershell.exe -NoProfile -Command "Start-Process powershell.exe -Verb RunAs -ArgumentList \x27-NoProfile -ExecutionPolicy Bypass -File \"%%~dp0setup.ps1\"\x27"\r\n' > "$T/cd/go.cmd"
 xorriso -as mkisofs -quiet -V GENESIS -J -joliet-long -r -o "$T/genesis.iso" "$T/cd"
 du -h "$T/genesis.iso"
 install -d -o 1000 -g 1000 "$MNT$R"
@@ -108,7 +114,7 @@ paso "3. Lanzar d:\\go.cmd como administrador"
 mon "sendkey meta_l-r"; sleep 3
 teclear 'd:\go.cmd'; sleep 1
 captura 02-ejecutar
-mon "sendkey ctrl-shift-ret"; sleep 6
+mon "sendkey ret"; sleep 8
 captura 03-aviso-uac
 mon "sendkey left" "sendkey ret"; sleep 20
 captura 04-instalando

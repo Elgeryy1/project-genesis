@@ -32,6 +32,7 @@ CASA=$(getent passwd 1000 | cut -d: -f6)
 bash -n "$AQUI/genesis-windows"; ! grep -q $'\r' "$AQUI/genesis-windows" || parada "genesis-windows tiene CRLF."
 install -m 755 "$AQUI/genesis-windows" /usr/local/bin/genesis-windows
 install -m 755 "$AQUI/qga.py" /usr/local/bin/genesis-qga
+install -m 755 "$AQUI/genesis-ver-windows" /usr/local/bin/genesis-ver-windows
 for f in genesis-rtx genesis-modo; do
     bash -n "$AQUI/$f"; ! grep -q $'\r' "$AQUI/$f" || parada "$f tiene CRLF."
     install -m 755 "$AQUI/$f" "/usr/local/sbin/$f"
@@ -68,6 +69,13 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable genesis-rtx.service >/dev/null 2>&1
+# vsock de las VM (G-Helper por vsock, navegador aislado) para el usuario
+# sentado, como /dev/kvm: sin esto hace falta volver a iniciar sesión.
+cat > /etc/udev/rules.d/70-genesis-vhost-vsock.rules <<'EOF'
+# Project Genesis: vsock de las VM para el usuario sentado (como /dev/kvm).
+KERNEL=="vhost-vsock", GROUP="kvm", MODE="0660", TAG+="uaccess"
+EOF
+udevadm control --reload && udevadm trigger --name-match=vhost-vsock || true
 cat > /etc/udev/rules.d/81-genesis-vfio.rules <<'EOF'
 # Project Genesis: la VM de Windows (grupo kvm) usa /dev/vfio/*.
 SUBSYSTEM=="vfio", GROUP="kvm", MODE="0660"
@@ -122,15 +130,21 @@ EOF
 chown 1000:1000 "$A/genesis-windows.desktop"
 echo "Lanzador: $A/genesis-windows.desktop"
 
-# Resolución de Windows (variable PlatformConfig de OVMF): 1920x1200, 16:10.
+# Resolución de Windows (variable PlatformConfig de OVMF): 1920x1200 (16:10, el
+# panel del G14) o la de GENESIS_VM_RES, p. ej. 1920x1080 para un monitor externo.
 if [ -e "$VM_DIR/OVMF_VARS.fd" ]; then
     command -v virt-fw-vars >/dev/null || apt-get install -y -qq python3-virt-firmware >/dev/null
     J=$(mktemp)
-    printf '{"version": 2, "variables": [{"name": "PlatformConfig", "guid": "7235c51c-0c80-4cab-87ac-3b084a6304b1", "attr": 3, "data": "80070000b0040000"}]}\n' > "$J"
+    # Dos UINT32 en little-endian: ancho y alto (GENESIS_VM_RES, por defecto 1920x1200).
+    RES=${GENESIS_VM_RES:-1920x1200}
+    [[ $RES =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]] || parada "GENESIS_VM_RES no válido: $RES (p. ej. 1920x1080)."
+    le32() { printf '%08x' "$1" | sed -E 's/(..)(..)(..)(..)/\4\3\2\1/'; }
+    DATOS="$(le32 "${BASH_REMATCH[1]}")$(le32 "${BASH_REMATCH[2]}")"
+    printf '{"version": 2, "variables": [{"name": "PlatformConfig", "guid": "7235c51c-0c80-4cab-87ac-3b084a6304b1", "attr": 3, "data": "%s"}]}\n' "$DATOS" > "$J"
     virt-fw-vars -i "$VM_DIR/OVMF_VARS.fd" -o "$VM_DIR/OVMF_VARS.fd.nuevo" --set-json "$J" >/dev/null
     mv -f "$VM_DIR/OVMF_VARS.fd.nuevo" "$VM_DIR/OVMF_VARS.fd"
     rm -f "$J"
-    echo "Resolución de Windows: 1920x1200."
+    echo "Resolución de Windows: $RES."
 fi
 [ -e "$VM_DIR/windows.qcow2" ] && chown -R 1000:1000 "$VM_DIR" ||
     echo "AVISO: todavía no hay $VM_DIR/windows.qcow2 (instalar-windows.sh)."

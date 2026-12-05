@@ -35,6 +35,8 @@ VM=/var/lib/genesis/vm
 : "${GENESIS_VM_DISPLAY:=gtk,full-screen=on,zoom-to-fit=on,show-menubar=off,window-close=off}"
 : "${GENESIS_LG_SHM:=/dev/shm/looking-glass}"
 : "${GENESIS_LG_MB:=128}"
+# x11 (XWayland) solo para poder mover la ventana a otra pantalla (genesis-ver-windows).
+: "${GENESIS_VM_GDK_BACKEND:=wayland}"
 # genesis-sesion fuerza el modo virtual si Windows no arranca con la RTX.
 [ -n "${GENESIS_VM_GPU_FORZADO:-}" ] && GENESIS_VM_GPU=$GENESIS_VM_GPU_FORZADO
 
@@ -142,7 +144,7 @@ PY
 }
 trap 'apagar_windows' TERM HUP INT
 
-GDK_BACKEND=wayland qemu-system-x86_64 -name "Windows",process=genesis-windows \
+GDK_BACKEND="${GENESIS_VM_GDK_BACKEND:-wayland}" qemu-system-x86_64 -name "Windows",process=genesis-windows \
     -machine q35,smm=on,accel=kvm -m "$GENESIS_VM_MEM" \
     -smp "$GENESIS_VM_CPUS",sockets=1,cores=$((GENESIS_VM_CPUS / 2)),threads=2 \
     -cpu host,topoext=on,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_synic,hv_stimer,hv_time,hv_frequencies,hv_tlbflush,hv_ipi,hv_runtime \

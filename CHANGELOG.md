@@ -9,6 +9,12 @@ Formato basado en «Keep a Changelog». Versionado semántico cuando haya versio
 - `tools/install/vm/escritorio.sh`: Windows de Genesis en una ventana del escritorio de Ubuntu (lanzador «Windows (Genesis)», 12 GB y 12 hilos), sin tocar el inicio de sesión ni la tapa.
 - `tools/benchmarks/windows/Measure-GenesisCpuLoad.ps1`: carga breve y frecuencia efectiva en Windows (contadores CIM, válidos en Windows en español).
 
+### Añadido (2026-12-05, Fase 1: navegador aislado)
+- `tools/dominios/navegador/`: Chromium en una VM Debian 13 desechable (plantilla de solo lectura con hash SHA512 comprobado, capa temporal por sesión), ventana por waypipe sobre vsock hasta un marco con el borde de color que pone el anfitrión, red por passt lanzado por QEMU sin camino al loopback del anfitrión y DNS de la red. `demo.py` lo prueba de punta a punta (9 de 9 en el G14). `docs/DOMINIO_NAVEGADOR.md`.
+
+### Corregido (2026-12-05, preparación del Windows de la VM)
+- `invitado.sh`: `go.cmd` pide la elevación de forma explícita; en Windows 11 25H2, Ctrl+Mayús+Intro no elevaba y los instaladores esperaban un aviso de UAC por detrás. `setup.ps1` se niega a seguir sin permisos de administrador e instala los MSI de virtio-win y del agente de QEMU, sin el agente de SPICE.
+
 ### Corregido (2026-12-05, `genesis-hwmgr`, límites de potencia)
 - Tras aplicar un perfil, los límites del APU se vuelven a escribir 3 s después del cambio de modo, cuando el firmware ya ha puesto los suyos. Probado con escritura en el G14: Turbo con 25/25/35 W → 26,8 W (antes ~80 W).
 
