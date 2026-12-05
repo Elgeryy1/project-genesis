@@ -17,8 +17,10 @@ Prototipo de la Fase 1 (docs/DOMINIO_NAVEGADOR.md). Por cada sesión:
    sesión.
 6. Descargas: lo que Chrome termina de descargar se copia, por el agente de
    QEMU, a una cuarentena del anfitrión (0700, ficheros 0600 sin permiso de
-   ejecución, nombres saneados, límites de tamaño y un manifiesto con SHA-256).
-   Nada va a Windows directamente (Fase 4, docs/DOMINIO_NAVEGADOR.md §7).
+   ejecución, nombres saneados, límites de tamaño y un manifiesto con SHA-256)
+   y lo analiza ClamAV si está instalado. Nada va a Windows directamente:
+   genesis-lanzador lo ofrece y solo pasa si el usuario lo acepta allí
+   (Fase 4, docs/CANAL_SEGURO.md §3).
 
 Solo usa la biblioteca estándar. Pruebas: tests/test_genesis_navegador.py.
 """
@@ -30,6 +32,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
 import signal
@@ -443,10 +446,99 @@ class Cuarentena:
         return nuevos
 
 
-def vigilar_descargas(s: Sesion, cuarentena: Cuarentena, parar: threading.Event, avisar, cada: float = 2.0) -> None:
+class Analizador:
+    """Antivirus de la cuarentena: ClamAV (`clamscan`) si está instalado.
+
+    clamscan carga las firmas en cada llamada (unos 10 s y 1 GB medidos en el
+    G14), así que se analiza por lotes en un hilo, con `nice`. Por cada fichero
+    se avisa `descarga` con `analisis`:
+      - limpio: ClamAV no ha encontrado nada;
+      - infectado: se renombra a «.infectado», sin permisos, y no se ofrece;
+      - sin-analizar: supera los límites de ClamAV o este ha fallado;
+      - sin-antivirus: no hay ClamAV.
+    Windows decide con ese dato (genesis-lanzador lo ofrece al usuario)."""
+
+    LIMITE = "2000M"
+
+    def __init__(self, cuarentena: Cuarentena, avisar, registro=sys.stderr, orden: str | None = "auto"):
+        self.cuarentena = cuarentena
+        self.avisar = avisar
+        self.registro = registro
+        self.orden = shutil.which("clamscan") if orden == "auto" else orden
+        self.cola: queue.Queue = queue.Queue()
+        self.hilo = threading.Thread(target=self._trabajar, daemon=True)
+        self.hilo.start()
+
+    def poner(self, entrada: dict) -> None:
+        self.cola.put(entrada)
+
+    def cerrar(self, espera: float = 180) -> None:
+        """Termina lo pendiente (antes de avisar «fin» a genesis-lanzador)."""
+        self.cola.put(None)
+        self.hilo.join(espera)
+
+    def analizar(self, rutas: list[Path]) -> dict[Path, tuple[str, str]]:
+        if not self.orden:
+            return {r: ("sin-antivirus", "") for r in rutas}
+        try:
+            r = subprocess.run(["nice", "-n", "10", self.orden, "--no-summary", "--stdout",
+                                f"--max-filesize={self.LIMITE}", f"--max-scansize={self.LIMITE}",
+                                "--alert-exceeds-max=yes", "--", *map(str, rutas)],
+                               capture_output=True, text=True, timeout=900)
+            salida = r.stdout.splitlines()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"genesis-navegador: el antivirus ha fallado: {e}", file=self.registro)
+            salida = []
+        res = {}
+        for ruta in rutas:
+            pre = f"{ruta}: "
+            linea = next((l[len(pre):] for l in salida if l.startswith(pre)), None)
+            if linea == "OK":
+                res[ruta] = ("limpio", "")
+            elif linea is not None and linea.endswith(" FOUND"):
+                firma = linea[:-len(" FOUND")][:120]
+                limites = firma.startswith("Heuristics.Limits.Exceeded")
+                res[ruta] = ("sin-analizar", firma) if limites else ("infectado", firma)
+            else:
+                res[ruta] = ("sin-analizar", "")
+        return res
+
+    def _trabajar(self) -> None:
+        fin = False
+        while not fin:
+            lote = [self.cola.get()]
+            while True:
+                try:
+                    lote.append(self.cola.get_nowait())
+                except queue.Empty:
+                    break
+            fin = None in lote
+            lote = [e for e in lote if e is not None]
+            if not lote:
+                continue
+            q = self.cuarentena.dir
+            res = self.analizar([q / e["fichero"] for e in lote])
+            for e in lote:
+                ruta = q / e["fichero"]
+                estado, firma = res[ruta]
+                if estado == "infectado":
+                    try:
+                        os.chmod(ruta, 0)
+                        ruta = ruta.rename(ruta.with_name(ruta.name + ".infectado"))
+                    except OSError:
+                        pass
+                    print(f"genesis-navegador: el antivirus ha parado {e['fichero']}: {firma}", file=self.registro)
+                self.cuarentena._anotar({"fichero": e["fichero"], "analisis": estado, "amenaza": firma,
+                                         "hora": time.strftime("%Y-%m-%dT%H:%M:%S")})
+                self.avisar("descarga", sesion=self.cuarentena.dir.name, fichero=e["fichero"], ruta=str(ruta),
+                            bytes=e["bytes"], sha256=e["sha256"], analisis=estado, amenaza=firma)
+
+
+def vigilar_descargas(s: Sesion, cuarentena: Cuarentena, parar: threading.Event, entregar, cada: float = 2.0) -> None:
     """Hilo: revisa las descargas de la VM cada `cada` segundos hasta `parar`.
     El agente de QEMU solo atiende a un cliente a la vez: se conecta y se suelta
     en cada revisión para no dejarlo ocupado."""
+    ultimo = ""
     while not parar.wait(cada):
         if not s.sock_qga.exists():
             continue
@@ -454,9 +546,14 @@ def vigilar_descargas(s: Sesion, cuarentena: Cuarentena, parar: threading.Event,
         try:
             vm = AgenteVM(s.sock_qga, espera=5)
             for e in cuarentena.revisar(vm):
-                avisar("descarga", sesion=s.ident, fichero=e["fichero"], bytes=e["bytes"], sha256=e["sha256"])
-        except (ErrorSesion, OSError, ValueError):
-            pass  # agente aún no listo, VM apagándose o respuesta hostil: se reintenta
+                entregar(e)
+            ultimo = ""
+        except (ErrorSesion, OSError, ValueError) as e:
+            # Agente aún no listo, VM apagándose o respuesta hostil: se reintenta.
+            # Se anota cada error distinto (no uno por vuelta).
+            if repr(e) != ultimo and cuarentena.copiados:
+                print(f"genesis-navegador: revisión de descargas fallida: {str(e)[:200]}", file=cuarentena.registro)
+            ultimo = repr(e)
         finally:
             if vm is not None:
                 vm.cerrar()
@@ -522,6 +619,30 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr, shell: tup
     t0 = time.monotonic()
     parar = threading.Event()
     hilo = None
+    analizador = None
+    q = None
+    qemu = None
+
+    def barrido_final() -> None:
+        """Última revisión de las descargas con la VM aún encendida. Vale para
+        los dos finales: marco cerrado y SIGTERM (Alt+F4 en Windows → lanzador)."""
+        nonlocal hilo
+        if hilo is None or qemu is None or qemu.poll() is not None:
+            return
+        parar.set()
+        hilo.join(10)
+        hilo = None
+        vm = None
+        try:
+            vm = AgenteVM(s.sock_qga, espera=5)
+            for e in q.revisar(vm):
+                analizador.poner(e)
+        except (ErrorSesion, OSError, ValueError) as e:
+            print(f"genesis-navegador: última revisión de descargas fallida: {str(e)[:200]}", file=registro)
+        finally:
+            if vm is not None:
+                vm.cerrar()
+
     try:
         subprocess.run(orden_disco(s), check=True)
         # Marco del dominio: un sway anidado con el borde. Dentro de genesis-shell
@@ -549,8 +670,9 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr, shell: tup
         procesos.append(qemu)
         print(f"genesis-navegador: sesión {s.ident} (CID {s.cid}, puerto {s.puerto})", file=registro)
         if cuarentena is not None:
-            hilo = threading.Thread(target=vigilar_descargas, daemon=True,
-                                    args=(s, Cuarentena(cuarentena, s.ident, registro), parar, avisar))
+            q = Cuarentena(cuarentena, s.ident, registro)
+            analizador = Analizador(q, avisar, registro)
+            hilo = threading.Thread(target=vigilar_descargas, daemon=True, args=(s, q, parar, analizador.poner))
             hilo.start()
         while True:
             if qemu.poll() is not None:
@@ -559,8 +681,7 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr, shell: tup
                 break
             if marco.poll() is not None:
                 print("genesis-navegador: marco cerrado; apagando la VM", file=registro)
-                if hilo is not None:
-                    time.sleep(2.5)  # una última revisión de las descargas
+                barrido_final()
                 monitor(s, "system_powerdown")
                 try:
                     qemu.wait(20)
@@ -570,6 +691,7 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr, shell: tup
             time.sleep(0.2)
         return 0
     finally:
+        barrido_final()
         parar.set()
         if hilo is not None:
             hilo.join(10)
@@ -578,6 +700,8 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr, shell: tup
         parar_waypipe(s)
         limpiar(s)
         print(f"genesis-navegador: sesión {s.ident} destruida (disco temporal borrado)", file=registro)
+        if analizador is not None:
+            analizador.cerrar()
         avisar("fin", sesion=s.ident)
 
 

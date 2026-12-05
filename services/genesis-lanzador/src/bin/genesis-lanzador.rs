@@ -7,14 +7,20 @@
 //! ventana testigo. Los eventos del testigo (al frente, minimizar, restaurar,
 //! cerrar) se traducen en órdenes a genesis-shell o en cerrar la sesión.
 //!
+//! Descargas: genesis-navegador avisa de cada fichero que ha pasado la
+//! cuarentena y el antivirus; el lanzador lo ofrece a Windows y, si el usuario
+//! lo acepta, lo manda por trozos para que el agente lo guarde con los permisos
+//! del propio usuario (nunca con los de SYSTEM, que una unión de directorios
+//! podría desviar).
+//!
 //! Uso:
 //!   genesis-lanzador [--vsock PUERTO | --tcp 127.0.0.1:PUERTO] [--cid 3]
 //!                    [--token FICHERO] [--navegador ORDEN] [--shell-ipc SOCKET]
 
 use genesis_common::{read_frame, write_frame};
 use genesis_lanzador::{
-    rect_en_shell, rect_en_windows, Accion, AlAgente, App, CodigoError, Conexion, EventoVentana,
-    Rect, Tamano, PUERTO_VSOCK,
+    base64, rect_en_shell, rect_en_windows, Accion, AlAgente, Analisis, App, CodigoError, Conexion,
+    Descarga, EventoVentana, Rect, Tamano, PUERTO_VSOCK, TROZO_DESCARGA,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -23,7 +29,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -339,7 +345,7 @@ fn lanzar(
     id: u64,
     o: &Arc<Opciones>,
     reserva: &Reserva,
-    tx: Sender<AlAgente>,
+    tx: SyncSender<AlAgente>,
     con: Arc<Mutex<Conexion>>,
     ventanas: Ventanas,
 ) {
@@ -421,6 +427,7 @@ fn lanzar(
                         if de_reserva { ", de la reserva" } else { "" }
                     );
                 }
+                Some("descarga") => avisar_descarga(&v, &con, &tx),
                 Some("fin") => break,
                 _ => {}
             }
@@ -432,6 +439,122 @@ fn lanzar(
             let _ = tx.send(AlAgente::WindowClosed { id });
         }
         eprintln!("genesis-lanzador: sesión {id} terminada");
+    });
+}
+
+/// Carpeta de la cuarentena de genesis-navegador (la misma que `cuarentena_defecto()`).
+fn cuarentena() -> Option<PathBuf> {
+    let datos = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(datos.join("genesis/cuarentena"))
+}
+
+/// Un aviso `descarga` de genesis-navegador → `download_ready` o `download_blocked`.
+fn avisar_descarga(v: &Value, con: &Mutex<Conexion>, tx: &SyncSender<AlAgente>) {
+    let texto = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
+    let nombre = texto("fichero");
+    match texto("analisis") {
+        "infectado" => {
+            eprintln!("genesis-lanzador: descarga bloqueada por el antivirus: {nombre}");
+            let _ = tx.send(AlAgente::DownloadBlocked {
+                name: genesis_lanzador::nombre_windows(nombre),
+                threat: texto("amenaza")
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(120)
+                    .collect(),
+            });
+        }
+        a @ ("limpio" | "sin-antivirus" | "sin-analizar") => {
+            // Solo ficheros de la cuarentena: el lanzador no lee nada más.
+            let ruta = Path::new(texto("ruta"));
+            let dentro = cuarentena()
+                .and_then(|q| q.canonicalize().ok())
+                .zip(ruta.canonicalize().ok())
+                .is_some_and(|(q, r)| r.starts_with(q) && r == ruta);
+            let Some(bytes) = v.get("bytes").and_then(Value::as_u64) else {
+                return;
+            };
+            if !dentro {
+                eprintln!("genesis-lanzador: descarga fuera de la cuarentena, no se ofrece");
+                return;
+            }
+            let scan = if a == "limpio" {
+                Analisis::Clean
+            } else {
+                Analisis::Unscanned
+            };
+            let m = con.lock().unwrap().ofrecer_descarga(
+                texto("ruta"),
+                nombre,
+                bytes,
+                texto("sha256"),
+                scan,
+            );
+            if let Some(m) = m {
+                eprintln!(
+                    "genesis-lanzador: descarga ofrecida a Windows: {nombre} ({bytes} bytes, {a})"
+                );
+                let _ = tx.send(m);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Manda una descarga aceptada por trozos. El agente comprueba el tamaño y el
+/// SHA-256 anunciados; si algo no cuadra aquí, se aborta.
+fn entregar(d: Descarga, tx: SyncSender<AlAgente>) {
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NOFOLLOW: i32 = 0o400000;
+    std::thread::spawn(move || {
+        let r = (|| -> io::Result<()> {
+            let mut f = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(O_NOFOLLOW)
+                .open(&d.ruta)?;
+            if f.metadata()?.len() != d.bytes {
+                return Err(io::Error::other("el tamaño ha cambiado"));
+            }
+            let mut buf = vec![0u8; TROZO_DESCARGA];
+            let mut offset = 0u64;
+            loop {
+                let n = f.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                if offset + n as u64 > d.bytes {
+                    return Err(io::Error::other("el fichero ha crecido"));
+                }
+                let m = AlAgente::DownloadChunk {
+                    id: d.id,
+                    offset,
+                    data: base64(&buf[..n]),
+                };
+                tx.send(m)
+                    .map_err(|_| io::Error::other("agente desconectado"))?;
+                offset += n as u64;
+            }
+            if offset != d.bytes {
+                return Err(io::Error::other("el fichero ha menguado"));
+            }
+            Ok(())
+        })();
+        match r {
+            Ok(()) => {
+                eprintln!(
+                    "genesis-lanzador: descarga {} entregada a Windows ({} bytes)",
+                    d.nombre, d.bytes
+                );
+                let _ = tx.send(AlAgente::DownloadEnd { id: d.id });
+            }
+            Err(e) => {
+                eprintln!("genesis-lanzador: no se pudo entregar {}: {e}", d.nombre);
+                let _ = tx.send(AlAgente::DownloadAborted { id: d.id });
+            }
+        }
     });
 }
 
@@ -534,7 +657,8 @@ fn atender(
     };
     let mut lectura = flujo;
     let con = Arc::new(Mutex::new(Conexion::new(leer_token(&o.token))));
-    let (tx, rx) = mpsc::channel::<AlAgente>();
+    // Acotado: los trozos de una descarga esperan al agente en vez de llenar la memoria.
+    let (tx, rx) = mpsc::sync_channel::<AlAgente>(32);
     let escritor = std::thread::spawn(move || {
         for m in rx {
             let Ok(j) = serde_json::to_vec(&m) else {
@@ -579,6 +703,7 @@ fn atender(
                     let p = con.lock().unwrap().pantalla();
                     mover(&o, &ventanas, id, rect, p)
                 }
+                Accion::Entregar(d) => entregar(d, tx.clone()),
             }
         }
         if cerrar {

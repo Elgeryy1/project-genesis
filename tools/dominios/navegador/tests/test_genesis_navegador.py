@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import os
 import shutil
 import stat
 import sys
@@ -293,6 +294,70 @@ class Descargas(unittest.TestCase):
                 n = gn.nombre_seguro(nombre, u)
                 self.assertTrue(n and "/" not in n and not n.startswith("."))
                 self.assertFalse(any(ord(c) < 32 for c in n))
+
+
+class Antivirus(unittest.TestCase):
+    """Analizador con un clamscan falso (un script que responde como ClamAV)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.q = gn.Cuarentena(self.tmp / "cuarentena", "s", registro=io.StringIO())
+        self.q._preparar()
+        self.avisos: list[dict] = []
+
+    def tearDown(self):
+        for f in (self.tmp / "cuarentena" / "s").glob("*"):
+            os.chmod(f, 0o600)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def falso(self, cuerpo: str) -> str:
+        f = self.tmp / "clamscan"
+        f.write_text("#!/bin/sh\n" + cuerpo)
+        f.chmod(0o700)
+        return str(f)
+
+    def analizar(self, orden, ficheros: dict[str, bytes]) -> list[dict]:
+        a = gn.Analizador(self.q, lambda ev, **d: self.avisos.append({"evento": ev, **d}), io.StringIO(), orden=orden)
+        for n, b in ficheros.items():
+            (self.q.dir / n).write_bytes(b)
+            a.poner({"fichero": n, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()})
+        a.cerrar(30)
+        self.assertFalse(a.hilo.is_alive())
+        return self.avisos
+
+    def test_sin_antivirus_se_avisa_sin_analizar(self):
+        av = self.analizar(None, {"a.txt": b"hola"})
+        self.assertEqual([(x["fichero"], x["analisis"]) for x in av], [("a.txt", "sin-antivirus")])
+        self.assertTrue(av[0]["ruta"].endswith("/s/a.txt"))
+
+    def test_limpio_infectado_y_limites(self):
+        # Como clamscan: «ruta: OK», «ruta: Firma FOUND»; sale con 1 si hay algo.
+        orden = self.falso("""for f; do case "$f" in
+  --*) ;;
+  *eicar*) echo "$f: Eicar-Test-Signature FOUND";;
+  *grande*) echo "$f: Heuristics.Limits.Exceeded.MaxFileSize FOUND";;
+  *roto*) echo "$f: Can't open file ERROR";;
+  *) echo "$f: OK";;
+esac; done; exit 1
+""")
+        av = self.analizar(orden, {"bueno.zip": b"PK", "eicar.com": b"X5O", "grande.iso": b"x", "roto.bin": b"?"})
+        r = {x["fichero"]: x for x in av}
+        self.assertEqual(r["bueno.zip"]["analisis"], "limpio")
+        self.assertEqual(r["eicar.com"]["analisis"], "infectado")
+        self.assertEqual(r["eicar.com"]["amenaza"], "Eicar-Test-Signature")
+        self.assertEqual(r["grande.iso"]["analisis"], "sin-analizar")
+        self.assertEqual(r["roto.bin"]["analisis"], "sin-analizar")
+        # Lo infectado queda sin permisos y con otro nombre; el aviso apunta ahí.
+        inf = self.q.dir / "eicar.com.infectado"
+        self.assertEqual(stat.S_IMODE(inf.stat().st_mode), 0)
+        self.assertEqual(r["eicar.com"]["ruta"], str(inf))
+        self.assertFalse((self.q.dir / "eicar.com").exists())
+        man = [json.loads(l) for l in (self.q.dir / "manifiesto.jsonl").read_text().splitlines()]
+        self.assertEqual({m["fichero"]: m["analisis"] for m in man}["eicar.com"], "infectado")
+
+    def test_antivirus_que_no_arranca(self):
+        av = self.analizar(str(self.tmp / "no-existe"), {"a": b"1"})
+        self.assertEqual(av[0]["analisis"], "sin-analizar")
 
 
 class AgenteDeLaVM(unittest.TestCase):

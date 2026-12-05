@@ -12,14 +12,16 @@
 //! - Windows **pide**; el anfitrión decide. Solo puede lanzar lo que hay en el
 //!   catálogo del anfitrión, con límites de frecuencia y de ventanas abiertas.
 //! - A Windows solo le llegan metadatos que decide el anfitrión (nombre de la
-//!   aplicación, dominio, color y rectángulo). Nunca píxeles, títulos de la VM,
-//!   claves ni ficheros.
+//!   aplicación, dominio, color y rectángulo). Nunca píxeles, títulos de la VM
+//!   ni claves. Ficheros, solo las descargas que han pasado la cuarentena y
+//!   el antivirus del anfitrión **y** que el usuario ha aceptado en Windows
+//!   (`download_ready` → `download_decision` → `download_chunk`…).
 //! - Esquema cerrado: un campo de más hace fallar la deserialización.
 //!
 //! Tramas: las de `genesis-common` (u32 big-endian + JSON ≤ 64 KiB).
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub const VERSION: &str = "genesis.sesion/v1";
 /// Puerto vsock del servicio en el anfitrión (CID 2).
@@ -31,6 +33,12 @@ pub const VENTANA_LANZAMIENTOS_MS: u64 = 60_000;
 pub const MAX_VENTANAS: usize = 4;
 /// Longitud del token de arranque (hexadecimal).
 pub const LONGITUD_TOKEN: usize = 64;
+/// Descargas ofrecidas a Windows y aún sin respuesta (las más viejas caducan).
+pub const MAX_DESCARGAS_PENDIENTES: usize = 32;
+/// Mayor descarga que se entrega (igual que el límite de la cuarentena).
+pub const MAX_DESCARGA: u64 = 2 << 30;
+/// Bytes por trozo: en base64 y con el JSON cabe de sobra en 64 KiB.
+pub const TROZO_DESCARGA: usize = 45 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,7 +90,22 @@ pub enum DelAgente {
         id: u64,
         rect: Rect,
     },
+    /// Respuesta del usuario a `download_ready` («Guardar en Descargas» o «Descartar»).
+    DownloadDecision {
+        id: u64,
+        accept: bool,
+    },
     Ping,
+}
+
+/// Resultado del antivirus del anfitrión para una descarga que se ofrece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Analisis {
+    /// ClamAV no ha encontrado nada.
+    Clean,
+    /// No hay antivirus, o el fichero supera sus límites: se avisa al usuario.
+    Unscanned,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +138,33 @@ pub enum AlAgente {
     WindowClosed {
         id: u64,
     },
+    /// Hay una descarga en la cuarentena que puede pasar a Windows si el usuario quiere.
+    DownloadReady {
+        id: u64,
+        name: String,
+        size: u64,
+        sha256: String,
+        scan: Analisis,
+    },
+    /// El antivirus la ha parado: se queda en la cuarentena y no se ofrece.
+    DownloadBlocked {
+        name: String,
+        threat: String,
+    },
+    /// Trozo de una descarga aceptada, en orden y en base64.
+    DownloadChunk {
+        id: u64,
+        offset: u64,
+        data: String,
+    },
+    /// Fin de la descarga: el agente comprueba tamaño y SHA-256 antes de dejarla.
+    DownloadEnd {
+        id: u64,
+    },
+    /// El anfitrión no ha podido terminarla: el agente borra lo recibido.
+    DownloadAborted {
+        id: u64,
+    },
     Error {
         code: CodigoError,
         message: String,
@@ -132,6 +182,19 @@ pub enum CodigoError {
     RateLimited,
     TooManyWindows,
     LaunchFailed,
+    UnknownDownload,
+}
+
+/// Descarga de la cuarentena ofrecida a Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Descarga {
+    pub id: u64,
+    /// Fichero en la cuarentena del anfitrión.
+    pub ruta: String,
+    /// Nombre que se propone en Windows (ya válido allí).
+    pub nombre: String,
+    pub bytes: u64,
+    pub sha256: String,
 }
 
 /// Catálogo del anfitrión. Windows no puede ampliarlo.
@@ -158,8 +221,72 @@ pub enum Accion {
         id: u64,
         rect: Rect,
     },
+    /// El usuario ha aceptado la descarga: mandarla por trozos.
+    Entregar(Descarga),
     /// Cortar la conexión (sin autenticar o mensaje ilegible antes del saludo).
     Cerrar,
+}
+
+/// Nombre de fichero válido en Windows: sin `<>:"/\|?*` ni control, sin
+/// punto o espacio final, sin nombres de dispositivo (CON, COM1...) y con 120
+/// caracteres como mucho.
+pub fn nombre_windows(nombre: &str) -> String {
+    let mut n: String = nombre
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(120)
+        .collect();
+    while n.ends_with('.') || n.ends_with(' ') {
+        n.pop();
+    }
+    let n = n.trim_start().to_string();
+    if n.is_empty() {
+        return "descarga".into();
+    }
+    let base = n
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let reservado = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && base.as_bytes()[3].is_ascii_digit());
+    if reservado {
+        format!("_{n}")
+    } else {
+        n
+    }
+}
+
+/// SHA-256 en hexadecimal en minúscula.
+pub fn sha256_valido(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Base64 estándar con relleno (RFC 4648 §4).
+pub fn base64(datos: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(datos.len().div_ceil(3) * 4);
+    for t in datos.chunks(3) {
+        let b = [t[0], *t.get(1).unwrap_or(&0), *t.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= t.len() {
+                s.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
 }
 
 /// Comparación en tiempo constante (el token no se filtra por tiempos).
@@ -184,6 +311,8 @@ pub struct Conexion {
     pantalla: Option<Tamano>,
     lanzamientos: VecDeque<u64>,
     ventanas: BTreeSet<u64>,
+    descargas: BTreeMap<u64, Descarga>,
+    siguiente_descarga: u64,
 }
 
 impl Conexion {
@@ -195,7 +324,45 @@ impl Conexion {
             pantalla: None,
             lanzamientos: VecDeque::new(),
             ventanas: BTreeSet::new(),
+            descargas: BTreeMap::new(),
+            siguiente_descarga: 1,
         }
+    }
+
+    /// Ofrece a Windows una descarga ya analizada. `None` si no es entregable
+    /// (sin autenticar, demasiado grande o SHA-256 mal formado).
+    pub fn ofrecer_descarga(
+        &mut self,
+        ruta: &str,
+        nombre: &str,
+        bytes: u64,
+        sha256: &str,
+        scan: Analisis,
+    ) -> Option<AlAgente> {
+        if !self.autenticada || bytes > MAX_DESCARGA || !sha256_valido(sha256) {
+            return None;
+        }
+        while self.descargas.len() >= MAX_DESCARGAS_PENDIENTES {
+            self.descargas.pop_first();
+        }
+        let id = self.siguiente_descarga;
+        self.siguiente_descarga += 1;
+        let d = Descarga {
+            id,
+            ruta: ruta.into(),
+            nombre: nombre_windows(nombre),
+            bytes,
+            sha256: sha256.into(),
+        };
+        let m = AlAgente::DownloadReady {
+            id,
+            name: d.nombre.clone(),
+            size: bytes,
+            sha256: d.sha256.clone(),
+            scan,
+        };
+        self.descargas.insert(id, d);
+        Some(m)
     }
 
     pub fn autenticada(&self) -> bool {
@@ -255,6 +422,14 @@ impl Conexion {
                     )],
                 }
             }
+            DelAgente::DownloadDecision { id, accept } => match self.descargas.remove(&id) {
+                Some(d) if accept => vec![Accion::Entregar(d)],
+                Some(_) => vec![],
+                None => vec![Self::error(
+                    CodigoError::UnknownDownload,
+                    "descarga desconocida o ya respondida",
+                )],
+            },
             DelAgente::WindowEvent { id, event } => {
                 if self.ventanas.contains(&id) {
                     vec![Accion::Ventana { id, evento: event }]
@@ -764,5 +939,114 @@ mod tests {
             b.extend((0..(azar() % 64)).map(|_| azar() as u8));
             let _ = genesis_common::read_frame(&mut b.as_slice());
         }
+    }
+
+    const H: &str = "cf04af86dc085268c5f4470fbae49b18afbc221b78096aab842d934a76bad0ab";
+
+    #[test]
+    fn descarga_solo_se_entrega_si_el_usuario_acepta() {
+        let mut c = Conexion::new(T);
+        // Sin autenticar no se ofrece nada.
+        assert!(c
+            .ofrecer_descarga("/q/a", "a.zip", 10, H, Analisis::Clean)
+            .is_none());
+        let mut c = sesion();
+        let Some(AlAgente::DownloadReady { id, name, .. }) =
+            c.ofrecer_descarga("/q/a", "a.zip", 10, H, Analisis::Clean)
+        else {
+            panic!("no se ofreció");
+        };
+        assert_eq!(name, "a.zip");
+        let si = format!(r#"{{"type":"download_decision","id":{id},"accept":true}}"#);
+        let r = c.recibir(si.as_bytes(), 0);
+        assert!(matches!(&r[..], [Accion::Entregar(d)] if d.ruta == "/q/a" && d.bytes == 10));
+        // Responder dos veces, o a una que no existe, es un error.
+        assert!(matches!(
+            c.recibir(si.as_bytes(), 0)[0],
+            Accion::Enviar(AlAgente::Error {
+                code: CodigoError::UnknownDownload,
+                ..
+            })
+        ));
+        // Descartar no hace nada.
+        let Some(AlAgente::DownloadReady { id, .. }) =
+            c.ofrecer_descarga("/q/b", "b", 1, H, Analisis::Unscanned)
+        else {
+            panic!()
+        };
+        let no = format!(r#"{{"type":"download_decision","id":{id},"accept":false}}"#);
+        assert!(c.recibir(no.as_bytes(), 0).is_empty());
+    }
+
+    #[test]
+    fn descargas_con_limites() {
+        let mut c = sesion();
+        assert!(c
+            .ofrecer_descarga("/q/a", "a", MAX_DESCARGA + 1, H, Analisis::Clean)
+            .is_none());
+        assert!(c
+            .ofrecer_descarga("/q/a", "a", 1, "ABC", Analisis::Clean)
+            .is_none());
+        assert!(c
+            .ofrecer_descarga("/q/a", "a", 1, &H.to_uppercase(), Analisis::Clean)
+            .is_none());
+        for _ in 0..MAX_DESCARGAS_PENDIENTES + 5 {
+            c.ofrecer_descarga("/q/a", "a", 1, H, Analisis::Clean)
+                .unwrap();
+        }
+        assert_eq!(c.descargas.len(), MAX_DESCARGAS_PENDIENTES);
+        // La primera ha caducado.
+        let r = c.recibir(br#"{"type":"download_decision","id":1,"accept":true}"#, 0);
+        assert!(matches!(
+            r[0],
+            Accion::Enviar(AlAgente::Error {
+                code: CodigoError::UnknownDownload,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn nombres_validos_en_windows() {
+        assert_eq!(nombre_windows("hello-2.12.tar.gz"), "hello-2.12.tar.gz");
+        assert_eq!(
+            nombre_windows(r#"a<b>c:d"e/f\g|h?i*j"#),
+            "a_b_c_d_e_f_g_h_i_j"
+        );
+        assert_eq!(nombre_windows("CON"), "_CON");
+        assert_eq!(nombre_windows("con.txt"), "_con.txt");
+        assert_eq!(nombre_windows("COM1.tar.gz"), "_COM1.tar.gz");
+        assert_eq!(nombre_windows("LPT9"), "_LPT9");
+        assert_eq!(nombre_windows("COMMANDO.txt"), "COMMANDO.txt");
+        assert_eq!(nombre_windows("factura.pdf. . "), "factura.pdf");
+        assert_eq!(nombre_windows(" ..."), "descarga");
+        assert_eq!(nombre_windows("a\u{0}b\nc"), "a_b_c");
+        assert_eq!(nombre_windows(&"x".repeat(500)).chars().count(), 120);
+    }
+
+    #[test]
+    fn base64_como_el_rfc() {
+        for (e, s) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(e.as_bytes()), s);
+        }
+        assert_eq!(base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
+
+    #[test]
+    fn un_trozo_cabe_en_una_trama() {
+        let m = AlAgente::DownloadChunk {
+            id: u64::MAX,
+            offset: u64::MAX,
+            data: base64(&[0xff; TROZO_DESCARGA]),
+        };
+        assert!(serde_json::to_vec(&m).unwrap().len() < 64 * 1024);
     }
 }

@@ -86,5 +86,9 @@ python3 -I -m unittest discover -s tools/dominios/navegador/tests
 
 - Lo que se descarga en Chrome aislado se copia, por el agente de QEMU, a `~/.local/share/genesis/cuarentena/<sesión>/`. La carpeta es 0700 y los ficheros 0600, con un manifiesto SHA-256. **No pasa a Windows.**
 - La VM se trata como hostil: tamaños y nombres limitados y saneados, sin carpetas compartidas. Detalle en `CANAL_SEGURO.md` §3.
-- `[MEDIDO]` `prueba-e2e.py --descarga`: 17 de 17. GNU hello 2.12 llega a la cuarentena en 3,0 s con el SHA-256 correcto.
+- ClamAV analiza cada descarga. Si está limpia, Windows enseña un aviso, «Guardar en Descargas» o «Descartar», y la descarga solo pasa si el usuario la acepta. Lo infectado se queda en la cuarentena.
+- `[MEDIDO]` `prueba-e2e.py --descarga --aislamiento`: 22 de 22.
+  - GNU hello 2.12 llega a la cuarentena en 1–3 s.
+  - Tras pulsar «Guardar», está en Descargas de Windows con el mismo SHA-256 y la marca de la Web.
+  - EICAR se bloquea.
 - `genesis-navegador --sin-descargas` desactiva la recogida y `--cuarentena DIR` cambia la carpeta.

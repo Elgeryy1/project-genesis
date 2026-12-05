@@ -21,9 +21,11 @@ Lo aparcado y lo que necesita al propietario, con las órdenes exactas.
 - Portapapeles: comprobar que lo copiado en Chrome no llega al de GNOME ni a Windows sin pasar por el canal de la Fase 4.
 
 ## Descargas en cuarentena (Fase 4)
-- Entregarlas a Windows solo con aprobación del usuario: aviso del agente («Hay una descarga nueva: ¿guardarla en Descargas?») y copia por un canal propio, nunca automática.
-- Análisis antivirus en el anfitrión antes de entregarlas (ClamAV desde los repositorios de Ubuntu, sin firmas de terceros no oficiales).
-- Limpieza de la cuarentena: hoy no se borra nada. Propuesta: 30 días.
+- Hecho y medido (22 de 22): ClamAV, aviso en Windows y entrega aprobada con SHA-256 y marca de la Web.
+- Limpieza de la cuarentena: hoy no se borra nada. Propuesta: 30 días, con un temporizador de systemd de usuario.
+- `clamd` en vez de `clamscan`: evita los 10 s y 1 GB de cada análisis, a cambio de 1 GB residente siempre. Decidirlo con datos de uso.
+- Aislamiento del **ratón** no medido: hace falta un inyector de puntero en Wayland (`wlrctl` o `ydotool`) para repetir la prueba de `GetLastInputInfo` con movimientos.
+- La prueba de aislamiento supone que nadie usa el portátil durante la medida: cualquier entrada real daría un falso positivo.
 
 ## Ventanas de dominio dentro de Windows (Fase 3)
 - **Orden de apilado.** El marco del dominio siempre está por encima de Windows. Si otra ventana de Windows pasa al frente, Chrome la sigue tapando hasta que se minimiza. Siguiente idea: que el agente avise cuando el testigo deja de estar en primer plano (`WM_ACTIVATE` / `GetForegroundWindow`) y que el anfitrión mande el marco al scratchpad o lo recorte.

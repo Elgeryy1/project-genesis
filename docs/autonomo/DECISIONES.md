@@ -59,3 +59,11 @@ El compositor (`genesis-shell`, Fase 2) y el agente (Fase 3) se han hecho y prob
 - La copia la lee el anfitrión con límites. Va a una carpeta 0700 del usuario, sin permiso de ejecución.
 - Entregar a Windows queda para un canal con aprobación del usuario (PENDIENTE). Así no hay ningún camino automático de Internet a Windows.
 - El cliente del agente conecta y suelta en cada revisión, porque el agente de QEMU solo atiende a uno a la vez.
+
+## D-A11 — Las descargas entran en Windows por el canal de sesión y con los permisos del usuario (2026-12-05)
+- **Opción descartada: copiar con el agente de QEMU de Windows.** Escribe como SYSTEM. Un programa del usuario podría cambiar `Descargas` por una unión de directorios hacia `C:\Windows\System32`, y SYSTEM escribiría allí un fichero con un nombre que eligió una web. Sería una escalada de privilegios.
+- **Elegida.** Tras el «Guardar» del usuario, el lanzador manda el fichero en trozos de 45 KiB por `genesis.sesion/v1`, con el canal acotado a 32 mensajes. El agente lo escribe como el usuario.
+  - Antes de dejarlo comprueba el orden, el tamaño y el SHA-256 anunciados por el anfitrión.
+  - Le pone la marca de la Web (`ZoneId=3`).
+- **Antivirus.** ClamAV si está instalado. Lo infectado no se ofrece. Lo que no se ha podido analizar se ofrece, pero marcado como «no analizada», y decide el usuario: es la opción reversible, porque el fichero sigue en la cuarentena.
+- El aviso no quita el foco (`ShowWithoutActivation`): no interrumpe lo que hace el usuario.

@@ -17,6 +17,13 @@ public sealed record VentanaAbierta(ulong Id, App App, Rect Rect) : DelAnfitrion
 public sealed record VentanaCerrada(ulong Id) : DelAnfitrion;
 public sealed record ErrorAnfitrion(string Codigo, string Mensaje) : DelAnfitrion;
 public sealed record Pong : DelAnfitrion;
+/// <summary>Descarga de la cuarentena del anfitrión que el usuario puede aceptar.</summary>
+public sealed record DescargaLista(ulong Id, string Nombre, long Bytes, string Sha256, bool Analizada) : DelAnfitrion;
+/// <summary>El antivirus del anfitrión la ha parado; se queda en la cuarentena.</summary>
+public sealed record DescargaBloqueada(string Nombre, string Amenaza) : DelAnfitrion;
+public sealed record TrozoDescarga(ulong Id, long Offset, byte[] Datos) : DelAnfitrion;
+public sealed record FinDescarga(ulong Id) : DelAnfitrion;
+public sealed record DescargaAbortada(ulong Id) : DelAnfitrion;
 
 /// <summary>
 /// <c>genesis.sesion/v1</c> (services/genesis-lanzador): tramas de longitud
@@ -58,6 +65,17 @@ public static partial class Protocolo
             : throw new ArgumentException("rectángulo vacío", nameof(r));
 
     public static byte[] Ping() => Json(new { type = "ping" });
+
+    /// <summary>Respuesta del usuario a una descarga ofrecida.</summary>
+    public static byte[] Decision(ulong id, bool aceptar) => Json(new { type = "download_decision", id, accept = aceptar });
+
+    /// <summary>Mayor descarga que se acepta (igual que en el anfitrión).</summary>
+    public const long MaxDescarga = 2L << 30;
+    /// <summary>Mayor trozo que se acepta, ya decodificado.</summary>
+    public const int MaxTrozo = 48 * 1024;
+
+    [GeneratedRegex("^[0-9a-f]{64}$")]
+    private static partial Regex Sha256Valido();
 
     public static async Task EscribirAsync(Stream s, byte[] json, CancellationToken ct)
     {
@@ -103,6 +121,11 @@ public static partial class Protocolo
                 "window_closed" when r.TryGetProperty("id", out var id) && id.TryGetUInt64(out var v) => new VentanaCerrada(v),
                 "error" => new ErrorAnfitrion(Corta(Texto(r, "code")), Corta(Texto(r, "message"))),
                 "pong" => new Pong(),
+                "download_ready" => LeerDescarga(r),
+                "download_blocked" when Texto(r, "name") is { } n => new DescargaBloqueada(Descargas.NombreSeguro(n), Corta(Texto(r, "threat"))),
+                "download_chunk" => LeerTrozo(r),
+                "download_end" when Id(r) is { } i => new FinDescarga(i),
+                "download_aborted" when Id(r) is { } i => new DescargaAbortada(i),
                 _ => null,
             };
         }
@@ -112,6 +135,26 @@ public static partial class Protocolo
         {
             return null;
         }
+    }
+
+    private static ulong? Id(JsonElement r) => r.TryGetProperty("id", out var id) && id.TryGetUInt64(out var v) ? v : null;
+
+    private static DescargaLista? LeerDescarga(JsonElement r)
+    {
+        var nombre = Texto(r, "name");
+        var sha = Texto(r, "sha256");
+        var scan = Texto(r, "scan");
+        if (Id(r) is not { } id || nombre is null || sha is null || !Sha256Valido().IsMatch(sha) || scan is not ("clean" or "unscanned")) return null;
+        if (!r.TryGetProperty("size", out var t) || !t.TryGetInt64(out var bytes) || bytes is < 0 or > MaxDescarga) return null;
+        return new DescargaLista(id, Descargas.NombreSeguro(nombre), bytes, sha, scan == "clean");
+    }
+
+    private static TrozoDescarga? LeerTrozo(JsonElement r)
+    {
+        if (Id(r) is not { } id || !r.TryGetProperty("offset", out var o) || !o.TryGetInt64(out var offset) || offset < 0) return null;
+        var datos = Texto(r, "data");
+        if (datos is null || datos.Length > (MaxTrozo + 2) / 3 * 4) return null;
+        return new TrozoDescarga(id, offset, Convert.FromBase64String(datos));
     }
 
     private static string? Texto(JsonElement e, string p) =>

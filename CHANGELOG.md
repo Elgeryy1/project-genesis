@@ -4,6 +4,14 @@ Formato basado en «Keep a Changelog». Versionado semántico cuando haya versio
 
 ## [Sin publicar]
 
+### Añadido (2026-12-05, Fase 4b)
+- ClamAV en la cuarentena de descargas: lo infectado se queda sin permisos y no se ofrece a Windows.
+- Entrega a Windows con aprobación: aviso «Guardar en Descargas» del agente. Mensajes `download_*` en `genesis.sesion/v1`, transferencia por trozos con SHA-256 y marca de la Web.
+- `prueba-e2e.py --aislamiento`: Windows no tiene la imagen de Chrome ni recibe sus teclas. Es una medida, con control positivo. Con `--descarga`: 22 de 22.
+
+### Corregido (2026-12-05, Fase 4b)
+- Alt+F4 en Windows (SIGTERM a la sesión) se saltaba la última revisión de descargas.
+
 ### Añadido (2026-12-05, Fase 4: canal seguro)
 - Cuarentena de descargas del navegador aislado. Copia por el agente de QEMU con la VM tratada como hostil, a `~/.local/share/genesis/cuarentena/<sesión>/` (0700/0600, nombres saneados, límites, manifiesto con SHA-256). Nada pasa a Windows. `prueba-e2e.py --descarga`: 17 de 17 en el G14.
 - `docs/CANAL_SEGURO.md`: canales, autenticación, límites, fuzzing y qué no cruza nunca.

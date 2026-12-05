@@ -17,3 +17,6 @@ Normas:
 - Nada de terceros no redistribuible (Windows, controladores de NVIDIA, firmware, Google Chrome) entra en ningún artefacto del proyecto.
 - Plantilla del navegador aislado (se genera en cada equipo, no se publica): Debian 13 genericcloud (SHA512 de cloud.debian.org), `google-chrome-stable` del repositorio oficial de Google (clave con la huella `EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796` comprobada por `plantilla.sh`), `waypipe` y `qemu-guest-agent` de Debian.
 - Agente de Windows (`clients/genesis-agente/`) y Genesis Red: solo la biblioteca estándar de .NET; las pruebas, xunit.
+- Dependencias del anfitrión (paquetes de Ubuntu 26.04, no se redistribuyen):
+  - `clamav` 1.5.4 (antivirus de la cuarentena, opcional; firmas firmadas descargadas por `freshclam` de los espejos oficiales de ClamAV);
+  - solo para `tools/shell/prueba-e2e.py`: `wtype` (teclas en Wayland), `grim` y `python3-pil` (capturas).

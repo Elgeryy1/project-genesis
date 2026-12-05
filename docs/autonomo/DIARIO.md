@@ -52,3 +52,16 @@ Una entrada por bloque de trabajo. Etiquetas: `[MEDIDO]` (en el G14 real), `[SIM
 - Fallo encontrado con la prueba real: el agente de QEMU atiende a un único cliente. `AgenteVM.cerrar()` cerraba el socket pero no el fichero de `makefile()`, así que la conexión seguía abierta y la cuarentena no podía entrar. Corregido, con una prueba que lo detecta.
 - `prueba-e2e.py --descarga`: 17 de 17 [MEDIDO]. Chrome descarga GNU hello 2.12 (1 MB) y el fichero llega a la cuarentena en 3 s, 0600, con su SHA-256 en el manifiesto.
 - Pruebas: Python 25 (incluido un fuzz de 20 000 listados y nombres hostiles), Rust 100, .NET (agente 14, HardwareClient 123 + 4 de `SocketSyncStream`).
+
+## 2026-12-05 21:10 — Fase 4b: antivirus, entrega a Windows y aislamiento medido
+- **ClamAV** (paquete de Ubuntu, firmas firmadas por `freshclam`) en la cuarentena. Analiza por lotes y con `nice`; cada llamada tarda 10 s y usa 1 GB [MEDIDO]. EICAR queda parado, en modo 000 y no se ofrece.
+- **Entrega a Windows con aprobación** (`download_ready` → aviso «Guardar en Descargas» → trozos por el canal de sesión). El agente escribe con los permisos del usuario, comprueba el SHA-256 y pone la marca de la Web (D-A11).
+- **Aislamiento medido.**
+  - El `screendump` de Windows bajo Chrome solo tiene el testigo: el 99 % del área, con una diferencia de 227/255 frente a Chrome.
+  - Lo que se teclea en Chrome no llega a Windows: `GetLastInputInfo` da 0 cambios, y el control positivo da 1.
+- **Fallos encontrados por la prueba real.**
+  - El HMP de QEMU mueve el ratón en relativo y no sirve para hacer clic en un punto. Ahora se pulsa con UI Automation desde la sesión del usuario: es el clic de verdad sobre el botón.
+  - La prueba leía una línea del registro de una pasada anterior. Ahora filtra por la hora de Windows del inicio.
+  - **Alt+F4 en Windows** llega al lanzador, que manda SIGTERM, y ese camino se saltaba la última revisión de descargas: lo recién descargado se perdía. `barrido_final()` sirve ahora para los dos finales, marco cerrado y SIGTERM.
+- `prueba-e2e.py --descarga --aislamiento`: **22 de 22** [MEDIDO].
+- Pruebas: Python 27, Rust 21 de la biblioteca del lanzador, .NET SessionClient 35.
