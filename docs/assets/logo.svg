@@ -1,17 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t">
-  <title id="t">Project Genesis</title>
-  <style>
-    .r1 { stroke: #151A30; } .r2 { stroke: #2E3F73; } .r3 { stroke: #5470C6; } .core { fill: #FF5A1F; }
-    @media (prefers-color-scheme: dark) {
-      .r1 { stroke: #EEF1FA; } .r2 { stroke: #B4C3F0; } .r3 { stroke: #7E98E8; }
-    }
-  </style>
-  <g fill="none" stroke-width="34" stroke-linecap="round">
-    <!-- tres capas aisladas, abiertas como una G; la barra es la capa de gestión que las une -->
-    <path class="r1" d="M384.6 102.8 A200 200 0 1 0 456 256"/>
-    <path class="r2" d="M346 148.8 A140 140 0 1 0 396 256"/>
-    <path class="r3" d="M307.4 194.7 A80 80 0 1 0 336 256"/>
-    <path class="r1" d="M336 256 H456"/>
-  </g>
-  <circle class="core" cx="256" cy="256" r="24"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Project Genesis"><title>Project Genesis</title><g transform="translate(0.0 22.0) scale(1.0)" stroke-linejoin="round" stroke-width="22.0"><path d="M98.49 152.00 L256.00 73.24 L413.51 152.00 L256.00 230.76 Z" fill="#141B2D" stroke="#141B2D"/><path d="M98.49 252.00 L156.00 223.24 L213.51 252.00 L156.00 280.76 Z" fill="#141B2D" stroke="#141B2D"/><path d="M298.49 252.00 L356.00 223.24 L413.51 252.00 L356.00 280.76 Z" fill="#141B2D" stroke="#141B2D"/><path d="M198.49 302.00 L237.00 282.74 L237.00 321.26 Z" fill="#141B2D" stroke="#141B2D"/><path d="M275.00 282.74 L313.51 302.00 L275.00 321.26 Z" fill="#141B2D" stroke="#141B2D"/><path d="M75.00 282.74 L256.00 373.24 L437.00 282.74 L437.00 304.26 L256.00 394.76 L75.00 304.26 Z" fill="#FF5A1F" stroke="#FF5A1F"/></g></svg>
