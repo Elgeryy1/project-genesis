@@ -45,7 +45,7 @@ montar_raiz
 for b in usr/bin/qemu-system-x86_64 usr/bin/swtpm usr/share/OVMF/OVMF_CODE_4M.secboot.fd usr/share/OVMF/OVMF_VARS_4M.ms.fd; do
     [ -e "$MNT/$b" ] || parada "falta /$b en el Ubuntu del SSD (ejecute antes paquetes.sh)."
 done
-echo "ISO: $(basename "$ISO"), $(du -h "$ISO" | cut -f1). Libre en la raíz: $(df -h --output=avail "$MNT" | tail -1)"
+echo "ISO: $(basename "$ISO"), $(du -h "$ISO" | cut -f1). Libre en la raíz: $(df -h --output=avail "${MNT:-/}" | tail -1)"
 
 paso "2. Disco virtual, variables UEFI y TPM"
 V="$MNT$VM_DIR"

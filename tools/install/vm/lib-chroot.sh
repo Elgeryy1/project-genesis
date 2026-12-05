@@ -8,14 +8,54 @@
 # la monta en $MNT con /dev, /proc, /sys, un /run propio y el DNS de WSL, y
 # bloquea el arranque de servicios dentro del chroot (policy-rc.d).
 # desmontar_raiz: deshace todo lo anterior.
+#
+# Modo nativo (GENESIS_NATIVO=1): los mismos scripts se ejecutan como root en el
+# propio Ubuntu del G14 (disco interno, 2026-12-05), sin WSL ni chroot. MNT
+# queda vacío, «chroot RAÍZ orden» ejecuta la orden aquí mismo (con
+# --userspec/--groups cambia de usuario con setpriv), montar_raiz solo
+# comprueba que esto es el G14 y desmontar_raiz no hace nada (en nativo
+# desmontaría /run, /sys y /proc del sistema en marcha).
 # =============================================================================
 
 UUID4_ESPERADO=2ee17e88-5353-4d98-a581-bc11e8ada23d
-MNT=${MNT:-/mnt/genesis-target}
 VM_DIR=/var/lib/genesis/vm
 
 parada() { printf '\nPARADA: %s\nNo se ha escrito nada más en el disco.\n' "$*"; exit 3; }
 paso()   { printf '\n==== %s  [%s]\n' "$*" "$(date -u +%H:%M:%S)"; }
+
+if [ "${GENESIS_NATIVO:-}" = 1 ]; then
+MNT=""
+chroot() {
+    local usuario="" grupos=""
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --userspec=*) usuario=${1#*=} ;;
+            --groups=*) grupos=${1#*=} ;;
+            --*) parada "chroot nativo: opción no prevista «$1»." ;;
+            *) break ;;
+        esac
+        shift
+    done
+    [ "${1-x}" = "" ] || parada "chroot nativo: la raíz debe ser «\$MNT» vacío."
+    shift
+    if [ -n "$usuario" ]; then
+        local g=(--init-groups)
+        [ -n "$grupos" ] && g=(--groups "$grupos")
+        setpriv --reuid "${usuario%%:*}" --regid "${usuario##*:}" "${g[@]}" -- "$@"
+    else
+        "$@"
+    fi
+}
+montar_raiz() {
+    [ "$(id -u)" -eq 0 ] || parada "hay que ejecutarlo como root."
+    grep -qs '^ID=ubuntu' /etc/os-release || parada "esto no es Ubuntu."
+    grep -qs 'GA403' /sys/class/dmi/id/product_name || parada "esto no es el G14 (GA403)."
+    grep -qs microsoft /proc/version && parada "modo nativo en WSL: use el modo normal con el SSD."
+    return 0
+}
+desmontar_raiz() { return 0; }
+else
+MNT=${MNT:-/mnt/genesis-target}
 
 # shellcheck source=../lib-ssd.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib-ssd.sh"
@@ -52,3 +92,4 @@ desmontar_raiz() {
     done
     sync
 }
+fi

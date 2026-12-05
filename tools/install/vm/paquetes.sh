@@ -40,4 +40,4 @@ ls "$MNT"/usr/lib/x86_64-linux-gnu/qemu/ui-gtk.so "$MNT"/usr/lib/x86_64-linux-gn
     ls "$MNT"/usr/lib/x86_64-linux-gnu/qemu/ | grep -E '^ui-' || true
 echo "QEMU: $(chroot "$MNT" qemu-system-x86_64 --version | head -1)"
 echo "swtpm: $(chroot "$MNT" swtpm --version | head -1)"
-df -h "$MNT" | tail -1
+df -h "${MNT:-/}" | tail -1
