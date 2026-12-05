@@ -4,6 +4,31 @@ Formato basado en «Keep a Changelog». Versionado semántico cuando haya versio
 
 ## [Sin publicar]
 
+### Añadido (2026-12-05, entorno completo en el Ubuntu del disco interno)
+- Modo nativo (`GENESIS_NATIVO=1`) en `tools/install/vm/lib-chroot.sh`: los scripts de la VM se ejecutan en el propio G14, sin WSL ni chroot.
+- `tools/install/vm/escritorio.sh`: Windows de Genesis en una ventana del escritorio de Ubuntu (lanzador «Windows (Genesis)», 12 GB y 12 hilos), sin tocar el inicio de sesión ni la tapa.
+- `tools/benchmarks/windows/Measure-GenesisCpuLoad.ps1`: carga breve y frecuencia efectiva en Windows (contadores CIM, válidos en Windows en español).
+
+### Corregido (2026-12-05, `genesis-hwmgr`, límites de potencia)
+- Tras aplicar un perfil, los límites del APU se vuelven a escribir 3 s después del cambio de modo, cuando el firmware ya ha puesto los suyos. Probado con escritura en el G14: Turbo con 25/25/35 W → 26,8 W (antes ~80 W).
+
+### Corregido (2026-12-05, `genesis-hwmgr`, probado contra el hardware real en solo lectura)
+- Batería que publica carga (µAh, µA) en vez de energía, como la BAT1 del GA403WP: capacidad y potencia se calculan con la tensión.
+- `GetBatteryStatus.charge_limit` devuelve el límite leído del hardware; el guardado solo si el backend no lo sabe.
+- Arranque en solo lectura sin intentar aplicar ajustes; la auditoría lo registra como `skipped`.
+
+### Probado en el G14 con escritura (2026-12-05)
+- Límite de carga 60/80/100 y rechazo de 70.
+- Curvas de ventilador: se aplican, se rechazan bajo la cota y vuelven a fábrica. asusd las reescribe si está en marcha: en el anfitrión no pueden convivir.
+- Límites de potencia del APU (HW-2, R8 superado): funcionan. 15/15/15 W → 15,0 W y 40/40/40 W → 39,9 W de paquete, frente a ~80 W sin límites. La primera prueba falló porque, tras escribir el modo, el firmware aplica los límites de fábrica con 1–2 s de retraso y pisa los nuevos (la caché del kernel sigue mostrando los escritos). `amd-pmf` no era la causa.
+
+### Comprobado (2026-12-05, Ubuntu del disco interno)
+- Arranque dual: menú de GRUB con Windows y entradas de firmware de Windows y OpenCore intactas (solo lectura).
+- Salud del SSD interno con `nvme smart-log` y `smartctl`: sin errores de medio, 3 % de desgaste, 12 min acumulados por encima de 90 °C.
+- Entorno de desarrollo nativo (paquetes de Ubuntu): Rust (fmt, clippy, 85 pruebas), .NET 10 (119 de 120 en Linux; la de vsock solo aplica en Windows), Python y ShellCheck.
+- Controlador NVIDIA 620 abierto con módulos firmados (kernel 7.0.0-44, sin MOK), pendiente de reiniciar.
+- asusctl 6.5.0 compilado desde el código oficial: perfiles, carga, modo de GPU, overdrive y teclado funcionan en el GA403WP; límites de potencia sin valor (R8); curvas de ventilador de fábrica leídas del firmware. supergfxctl descartado por obsoleto.
+
 ### Añadido (2026-12-04, Hito 0)
 - Consolidación de las tres investigaciones previas (`research/CONSOLIDATION.md`) y tres informes nuevos: GPU, G-Helper/ASUS en Linux y competencia/agentes (`research/findings/`).
 - Inventario de solo lectura del G14 en Windows (`tools/diagnostics/windows/Get-GenesisInventory.ps1`) y sus datos medidos (`hardware/g14-ga403wp/`).

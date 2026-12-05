@@ -22,8 +22,8 @@ instalado en el disco interno del G14 el 2026-12-05. El estado oficial sigue est
 - Nada de borrados permanentes sin enseñar antes la lista y tener un sí explícito.
 - Descargas: solo con aprobación (los paquetes de los repositorios de Ubuntu y el instalador
   oficial de Claude Code ya están aprobados para este traspaso).
-- El repositorio `Elgeryy1/project-genesis` es privado; se hace público solo cuando el
-  propietario lo revise y diga que sí.
+- El repositorio `Elgeryy1/project-genesis` es público desde el 2026-12-05 (decisión del
+  propietario). No subir nada con datos personales, claves ni identificadores del equipo.
 - **No lanzar máquinas virtuales anidadas en Windows (QEMU dentro de WSL)**: ver incidencias.
 - Explicaciones al propietario: en español de España, cortas y fáciles de entender.
 
