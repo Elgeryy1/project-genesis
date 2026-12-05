@@ -4,7 +4,7 @@ Prototipo de la biblioteca C# que el fork de G-Helper usará dentro de una VM de
 
 Cubre GH-23 (fork con dos backends) y GH-25 (sin canal genérico hacia ACPI, WMI, EC o sysfs) de `docs/PRODUCT_REQUIREMENTS.md`, según ADR-0006 y el diseño de `research/findings/ghelper-asus-linux.md` §4.3.
 
-**No contiene código de G-Helper.** G-Helper es GPL-3.0 y la licencia de Genesis está pendiente (ADR-0010). Los nombres de las constantes (`GPUEcoROG`, `PPT_APUA0`…) se usan solo como identificadores para encontrarlas en el fork; los valores salen de la tabla §1.3 de la investigación.
+**No contiene código de G-Helper.** G-Helper es GPL-3.0, igual que Genesis desde el 2026-12-05 (ADR-0010). Los nombres de las constantes (`GPUEcoROG`, `PPT_APUA0`…) se usan solo como identificadores para encontrarlas en el fork; los valores salen de la tabla §1.3 de la investigación.
 
 ## Contenido
 
@@ -231,7 +231,7 @@ El cambio previsto sigue §4.3 de la investigación. Aquí solo se describe; el 
 - Costura HID aparte para Aura y Slash (`RemoteUsbProvider`, §4.3 capa 3). En el GA403 el brillo del teclado parece ir por HID 0x19B6 y no por `TUF_KB_BRIGHTNESS` [INF].
 - Corregir `DynamicBoost15()` para el GA403WP: el servicio ya rechaza 25 W con `out_of_range`.
 
-**Licencia.** Al distribuirse junto al fork, esta biblioteca tendrá que llevar una licencia compatible con GPL-3.0. La propuesta de ADR-0010 (Apache-2.0 para el código propio) lo es. Mientras ADR-0010 no se decida, no se publica nada.
+**Licencia.** Al distribuirse junto al fork, esta biblioteca tendrá que llevar una licencia compatible con GPL-3.0. Genesis es GPL-3.0 (ADR-0010, decidido el 2026-12-05), así que lo es.
 
 ## Discrepancias entre `genesis.hw/v1` y lo que necesita G-Helper
 

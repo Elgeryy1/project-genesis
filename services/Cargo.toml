@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
 publish = false
-# Licencia pendiente de decisión del propietario (docs/adr/0010-licencias.md).
+# Licencia: GPL-3.0 (docs/adr/0010-licencias.md, decidido el 2026-12-05).
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

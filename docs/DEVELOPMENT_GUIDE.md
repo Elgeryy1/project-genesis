@@ -157,7 +157,7 @@ Un ventilador o un tipo de límite nuevo **sí exige cambiar código**: `FanId` 
 ## 6. Normas de código, commits y ADR
 
 - **Normas** (encargo §26, ADR-0003, `../CONTRIBUTING.md`): Rust estable para los servicios del anfitrión, C# para Windows, Python solo para herramientas. `cargo fmt` y `clippy -D warnings` sin avisos. Una prueba por cada regla de seguridad. Sin `unsafe` en los servicios salvo justificación en un ADR. Esquemas cerrados, tamaños acotados, identidad desde el transporte y denegación por defecto; ninguna operación genérica ni de shell. `overflow-checks = true` también en release. Código y documentación en español de España.
-- **Licencias:** ADR-0010 sigue pendiente. No se copia código de terceros con licencia incompatible ni sin anotar su origen.
+- **Licencias:** el código propio es GPL-3.0 (ADR-0010, decidido el 2026-12-05). No se copia código de terceros con licencia incompatible ni sin anotar su origen.
 - **Commits:** la convención está en `../CONTRIBUTING.md` (español, imperativo, con el porqué, un cambio lógico por commit, CI en verde). El repositorio todavía no está bajo git; se inicializa en el paquete S0.
 - **ADR:** un cambio de decisión empieza por un ADR nuevo a partir de `adr/TEMPLATE.md`, numerado de forma correlativa (`NNNN-titulo.md`). Los ADR aceptados no se reescriben: se sustituyen o se matizan con otro, y del antiguo solo cambia la línea de estado.
 - **Estado:** el estado de los requisitos se escribe solo en `PROJECT_STATUS.md` (ADR-0001). `tools/ci/check_status_tables.py` falla si aparece en otra tabla.

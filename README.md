@@ -18,6 +18,7 @@ Project Genesis is a secure personal-computing platform for one reference laptop
 - **What you see:** real Windows 11 as the everyday desktop, with its Start menu, apps and games.
 - **What runs underneath:** an almost invisible Ubuntu management host that keeps personal, gaming, work, AI-agent, disposable and credential-vault environments in separate, hardware-isolated virtual machines.
 - **What you keep:** G-Helper-style hardware control, battery life, sleep and performance. These are acceptance conditions, not nice-to-haves.
+- **How you game:** the laptop's RTX GPU is never shared or emulated. It is handed **whole** to one gaming environment at a time: a Windows "Game" profile that boots with the RTX passed through (accepted design, not yet tested with the RTX), later possibly a separate Gaming VM, and for anti-cheat titles that refuse VMs a native Windows "Console" boot (proposed, pending the owner's decision). Virtualized gaming is held to a performance gate against native Windows (at least 85 % of native average FPS, a proposed threshold); nothing has been measured yet.
 
 The project reuses mature building blocks (Linux, KVM, QEMU, VFIO, NetworkManager, Looking Glass) and only writes the glue: an orchestrator, an inter-domain broker, a hardware manager with a narrow API, Windows-side clients and a G-Helper backend that talks to the host instead of the firmware.
 
@@ -45,7 +46,7 @@ Research and logic prototypes. In short (details and dates in [`docs/PROJECT_STA
 
 Working hypothesis "host compositor, RTX assigned cold" ([ADR-0011](docs/adr/0011-rtx-solo-en-frio.md)). It is **not approved**; the fallback ladder for each failed gate is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §5.
 
-<p align="center"><img src="docs/assets/architecture.svg" alt="Project Genesis architecture: G14 hardware, Ubuntu management host running genesis-core, genesis-hwmgr, genesis-broker and genesis-netd, and the guest VMs (Windows 11 desktop with the G-Helper virtualized backend, plus proposed Work, AI agents, Disposable and Credential vault domains)" width="100%"></p>
+<p align="center"><img src="docs/assets/architecture.svg" alt="Project Genesis architecture: G14 hardware, Ubuntu management host running genesis-core, genesis-hwmgr, genesis-broker and genesis-netd, the guest VMs (Windows 11 desktop with the G-Helper virtualized backend, plus proposed Work, AI agents, Disposable and Credential vault domains), and the gaming lane where the whole RTX goes to a Game profile, a future Gaming VM or a native Console boot" width="100%"></p>
 
 Mermaid source: [`docs/assets/architecture.mmd`](docs/assets/architecture.mmd).
 
@@ -53,6 +54,18 @@ Key ideas:
 
 - **Windows is the face; the host is the authority.** Any guest may be compromised down to its kernel, so guests never vouch for their own identity.
 - **The RTX is assigned cold.** It is passed to a Windows VM (VFIO) only at VM start and is taken off the bus in Eco mode. In phase 1 a single Windows install has two hardware profiles on the same disk: "Personal" without the RTX and "Game" with it ([ADR-0004](docs/adr/0004-un-windows-en-fase-1.md)).
+
+### Gaming at full GPU performance
+
+Gaming without losing performance is a core goal. The diagram's green lane shows the three ways games get the whole RTX:
+
+| Path | How it works | Status (as the ADRs state it) |
+|---|---|---|
+| **"Game" profile (phase 1)** | The same Windows disk boots with the whole RTX passed through by VFIO and the Zen 5 cores. Entering game mode restarts Windows, not the laptop (target under 45 s). The picture reaches the internal panel through Looking Glass, or an external monitor on HDMI or the right USB-C port is driven directly by the RTX with native VRR. | [ADR-0011](docs/adr/0011-rtx-solo-en-frio.md): **Accepted (design)**. Tooling prepared, not yet tested with the RTX on the laptop |
+| **Gaming VM (phase 2)** | A separate, short-lived Windows VM holds the RTX while the Personal desktop keeps running with less memory, so games and mods stay away from personal data. Requires experiment GPU-2 (the RTX can be reused without rebooting the laptop) and a second Windows license. | [ADR-0004](docs/adr/0004-un-windows-en-fase-1.md): **Accepted**, conditional on GPU-2. Not built |
+| **"Console" profile** | Native Windows in dual boot, with no hypervisor: native GPU performance, Dynamic Boost, Advanced Optimus and Modern Standby. The only legitimate path for Vanguard, FACEIT and EA Javelin, which block VMs. Work and Vault are not available in this boot. | [ADR-0012](docs/adr/0012-perfil-consola-nativo.md): **Proposed, pending the owner's decision** |
+
+Virtualized gaming has to pass gate G2 against a native Windows baseline: average FPS at least 85 % and 1 % lows at least 80 % of native, with 95 % as the aspiration (proposed thresholds in [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) §7). Neither the native baseline nor the virtualized result has been measured yet. If virtualized gaming falls below 70 %, it is dropped and games run in the Console profile.
 - **Narrow, typed interfaces.** Guests reach host services only through versioned, closed schemas with bounded frames and deny-by-default policy. There are no generic or shell operations. The hardware contract is [`api/hardware/genesis.hw.v1.schema.json`](api/hardware/genesis.hw.v1.schema.json), described in [`docs/HARDWARE_API.md`](docs/HARDWARE_API.md).
 - **No weakening of isolation** for compatibility or speed: no ACS override, no unsafe interrupts, no hiding the hypervisor ([ADR-0007](docs/adr/0007-no-debilitar-aislamiento.md)).
 
