@@ -1,0 +1,23 @@
+name: Hardware report
+description: Share measurements from another laptop so Genesis can support more models.
+labels: ["hardware", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Genesis targets the ROG Zephyrus G14 (GA403WP) first. Reports from other ASUS ROG / TUF laptops help decide what to support next.
+        Run the read-only inventory tool (`tools/diagnostics/linux/genesis-inventory.sh` or `tools/diagnostics/windows/Get-GenesisInventory.ps1`) and attach the Markdown report. The tools are designed to leave out serial numbers and MAC addresses, but please double-check before posting.
+  - type: input
+    id: model
+    attributes:
+      label: Laptop model
+      placeholder: "e.g. ROG Zephyrus G16 GU605"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Inventory report
+      description: Paste or attach the generated Markdown.
+    validations:
+      required: true

@@ -11,5 +11,8 @@
     <!-- Sin telemetría ni ficheros generados fuera de obj/bin. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <Authors>Gerard Alvear</Authors>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/Elgeryy1/project-genesis</RepositoryUrl>
   </PropertyGroup>
 </Project>

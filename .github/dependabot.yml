@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /services
+    schedule: { interval: weekly }
+    groups: { rust: { patterns: ["*"] } }
+  - package-ecosystem: nuget
+    directories: ["/clients/ghelper-backend", "/clients/genesis-red"]
+    schedule: { interval: weekly }
+    groups: { dotnet: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }

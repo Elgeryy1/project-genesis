@@ -1,0 +1,26 @@
+name: Idea or proposal
+description: Suggest a feature or a change to the architecture.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Architecture changes are decided through ADRs in `docs/adr/`. Small ideas are welcome here; bigger ones may become an ADR.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security and performance impact
+      description: Does it widen what a guest can reach, or cost battery, sleep or gaming performance?

@@ -212,7 +212,7 @@ stat_proc() {
 
 meminfo() {
     MEM_TOTAL=""; MEM_DISP=""
-    local k v resto
+    local k v
     [ -r "$PROC/meminfo" ] || return
     while read -r k v _; do
         case $k in

@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in the prototypes or tools does not work as documented.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please **do not** report security issues here: see [SECURITY.md](../../SECURITY.md).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - genesis-hwmgr (hardware manager)
+        - genesis-core (orchestrator)
+        - genesis-broker
+        - genesis-netd (Wi-Fi bridge)
+        - G-Helper backend client (C#)
+        - Genesis Red (tray Wi-Fi app)
+        - Diagnostics / benchmark tools
+        - Install tooling
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands, inputs and the exact output. Remove any personal data (serial numbers, MAC addresses, usernames).
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and OS
+      placeholder: "e.g. ROG Zephyrus G14 GA403WP, Ubuntu 26.04, kernel 7.0"
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version

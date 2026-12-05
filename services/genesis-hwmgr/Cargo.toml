@@ -3,6 +3,7 @@ name = "genesis-hwmgr"
 description = "Hardware Management Service: API acotada de hardware ASUS para dominios invitados (docs/HARDWARE_API.md)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

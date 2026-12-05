@@ -3,6 +3,7 @@ name = "genesis-core"
 description = "Orquestador de dominios: arrendamiento de la GPU, admisión de memoria, diario de transacciones y reparto de CPU"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
