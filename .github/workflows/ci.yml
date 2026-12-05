@@ -47,6 +47,11 @@ jobs:
         run: python -I tools/ci/check_status_tables.py .
       - name: Pruebas de herramientas
         run: python -I -m unittest discover -s tools/benchmarks/tests -t tools/benchmarks
+      - name: Pruebas del navegador aislado (sin VM)
+        run: |
+          python -I -m unittest discover -s tools/dominios/navegador/tests
+          python -I tools/dominios/navegador/genesis_navegador.py --dry-run > /dev/null
+          python -I tools/dominios/navegador/demo.py --dry-run > /dev/null
       - name: Sintaxis y estilo de los scripts de shell
         run: |
           bash -n tools/diagnostics/linux/genesis-inventory.sh
@@ -55,5 +60,8 @@ jobs:
           bash -n tools/benchmarks/linux/measure-idle.sh
           shellcheck tools/benchmarks/linux/measure-idle.sh
           bash tools/benchmarks/linux/tests/run-fake-tree.sh
+          bash -n tools/dominios/navegador/plantilla.sh
+          shellcheck tools/dominios/navegador/plantilla.sh
+          bash tools/dominios/navegador/plantilla.sh --dry-run > /dev/null
       - name: El esquema de la API es JSON válido
         run: python -I -c "import json;json.load(open('api/hardware/genesis.hw.v1.schema.json',encoding='utf-8'))"

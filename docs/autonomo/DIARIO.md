@@ -11,3 +11,14 @@ Una entrada por bloque de trabajo. Etiquetas: `[MEDIDO]` (en el G14 real), `[SIM
 - Repositorio público (decisión del propietario). Historial revisado antes: sin claves, tokens, contraseñas reales ni correos (correo oculto de GitHub). Docs que decían «privado» corregidos.
 - Pruebas locales equivalentes a la CI: Rust (fmt, clippy, 99 pruebas), .NET (119 de 120 en Linux: la de vsock solo aplica en Windows, la CI la ejecuta en `windows-latest`), Genesis Red 4 de 4, Python, ShellCheck y pruebas con árboles falsos. `[MEDIDO]`
 - Preparación del invitado (`invitado.sh`): Windows arranca, se lanza `setup.ps1` como administrador, pero `virtio-win-guest-tools.exe /quiet` lleva más de 20 minutos sin terminar. Se deja correr hasta el límite de 45 minutos del propio script (el encargo pide no interrumpirla).
+
+## 2026-12-05 19:0x — Recibido el prompt «Imagen mínima Project Genesis»
+- Complementa al prompt maestro. Se hará al terminar las fases 1-7 y lo aparcado (rama propia, VERSION 1.0.0, genesis-base-files, fastfetch, canal apt propio, pruebas en QEMU [SIMULADO]).
+- Recibido también el principio rector «todo dentro de Windows, como una Xbox» (D-A4).
+
+## 2026-12-05 19:15 — Fase 1: navegador aislado
+- Plantilla Debian 13 (hash SHA512 comprobado) con Chromium 156 y waypipe en 5 min.
+- Fallos encontrados y corregidos con pruebas reales: `-vga none` reinicia el núcleo de Debian en bucle (bochs-display); passt aparte bloqueado por su perfil de AppArmor (socket, epoll y señales) → `-netdev passt` lanzado por QEMU; DNS por el resolvedor del anfitrión imposible con `--no-map-gw` → DNS de la red; waypipe huérfano al cerrar sway; un proceso que no admite señales impedía limpiar.
+- `demo.py`: 9 de 9 [MEDIDO] (marco con borde, DNS, HTTPS 200, 6 puertos de loopback del anfitrión inalcanzables, limpieza total).
+- Quedan 3 procesos passt de las pruebas que no se pueden parar sin tocar AppArmor (no escuchan nada útil, sin clientes); desaparecen al reiniciar. Anotado en PENDIENTE.
+- Windows: el cuelgue de la preparación era UAC (Ctrl+Mayús+Intro no elevaba). Arreglo en `invitado.sh`/`setup.ps1`, pendiente de repetir cuando termine el intento actual.

@@ -1,0 +1,63 @@
+#cloud-config
+# Project Genesis — plantilla del dominio «navegador» (Chromium aislado).
+# La usa plantilla.sh una sola vez para preparar la imagen base; las sesiones
+# arrancan sin cloud-init (queda desactivado al final).
+hostname: navegador
+users:
+  - name: navegador
+    shell: /bin/bash
+    lock_passwd: true
+package_update: true
+packages:
+  - chromium
+  - waypipe
+  - qemu-guest-agent
+  - fonts-dejavu-core
+  - fonts-liberation
+write_files:
+  - path: /usr/local/bin/genesis-navegador-sesion
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Abre Chromium y manda su ventana al anfitrión por vsock (waypipe). El
+      # anfitrión es el CID 2; el puerto lo pone el anfitrión en fw_cfg.
+      P=$(cat /run/navegador/puerto 2>/dev/null)
+      case "$P" in ''|*[!0-9]*) echo "sin puerto de waypipe" >&2; exit 1 ;; esac
+      i=0
+      while [ "$i" -lt 30 ]; do
+          inicio=$(date +%s)
+          waypipe --vsock --no-gpu -s "2:$P" server -- chromium --ozone-platform=wayland \
+              --no-first-run --no-default-browser-check --password-store=basic \
+              --disable-dev-shm-usage --disable-gpu
+          # Si llegó a abrirse (más de 5 s), el usuario lo ha cerrado: fin de la sesión.
+          [ $(( $(date +%s) - inicio )) -gt 5 ] && exit 0
+          i=$((i + 1)); sleep 1
+      done
+      exit 1
+  - path: /etc/systemd/system/genesis-navegador.service
+    content: |
+      [Unit]
+      Description=Project Genesis: Chromium aislado (ventana al anfitrión por vsock)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      User=navegador
+      RuntimeDirectory=navegador
+      Environment=XDG_RUNTIME_DIR=/run/navegador
+      ExecStartPre=+/bin/sh -c 'modprobe qemu_fw_cfg 2>/dev/null; cat /sys/firmware/qemu_fw_cfg/by_name/opt/genesis/puerto/raw > /run/navegador/puerto'
+      ExecStart=/usr/local/bin/genesis-navegador-sesion
+      # Al cerrar Chromium la VM se apaga y el anfitrión borra su disco.
+      ExecStopPost=+/usr/bin/systemctl --no-block poweroff
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [systemctl, enable, genesis-navegador.service]
+  - [systemctl, enable, qemu-guest-agent.service]
+  - [apt-get, clean]
+  - [touch, /etc/cloud/cloud-init.disabled]
+power_state:
+  mode: poweroff
+  timeout: 120
+  condition: true
