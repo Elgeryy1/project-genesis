@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Genesis.HardwareClient/Genesis.HardwareClient.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Genesis.HardwareClient.Tests/Genesis.HardwareClient.Tests.csproj" />
+  </Folder>
+</Solution>

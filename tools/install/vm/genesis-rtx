@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# =============================================================================
+# genesis-rtx — Prepara la RTX para la VM de Windows (VFIO) o la devuelve al
+# anfitrión (Project Genesis). Necesita root.
+#
+#   genesis-rtx estado     controlador, energía y grupo IOMMU de la RTX y su audio
+#   genesis-rtx vfio       la pasa a vfio-pci (solo si está sola en su grupo, GPU-0)
+#   genesis-rtx anfitrion  la suelta de vfio-pci (sin controlador: la RTX queda en
+#                          frío; nouveau está fuera del arranque, ADR-0011)
+#   genesis-rtx rom        intenta leer el vBIOS a /var/lib/genesis/vm/rtx.rom
+#   genesis-rtx arranque   lo que hace genesis-rtx.service al arrancar: vfio si
+#                          /etc/genesis/vm.conf dice GENESIS_VM_GPU=rtx; si no, nada
+#
+# Nunca usa ACS override ni toca otros dispositivos (ADR-0007).
+# =============================================================================
+set -uo pipefail
+[ -r /etc/genesis/vm.conf ] && . /etc/genesis/vm.conf
+RTX=${GENESIS_VM_RTX:-0000:64:00.0}
+AUD="${RTX%.*}.1"
+P=/sys/bus/pci/devices
+
+fallo() { echo "genesis-rtx: $*" >&2; exit 1; }
+drv() { basename "$(readlink -f "$P/$1/driver" 2>/dev/null)" 2>/dev/null; }
+grupo() { basename "$(readlink -f "$P/$1/iommu_group" 2>/dev/null)"; }
+
+estado() {
+    for d in "$RTX" "$AUD"; do
+        [ -e "$P/$d" ] || { echo "$d: no existe"; continue; }
+        printf '%s  %s:%s  controlador=%s  energía=%s/%s  grupo=%s\n' "$d" \
+            "$(cat "$P/$d/vendor")" "$(cat "$P/$d/device")" "$(drv "$d")" \
+            "$(cat "$P/$d/power_state" 2>/dev/null)" "$(cat "$P/$d/power/runtime_status" 2>/dev/null)" "$(grupo "$d")"
+    done
+    G=$(grupo "$RTX"); [ -n "$G" ] && echo "Grupo $G: $(ls /sys/kernel/iommu_groups/"$G"/devices | tr '\n' ' ')"
+}
+
+comprobar_grupo() {
+    [ -e "$P/$RTX" ] || fallo "no existe $RTX (¿modo Eco, dgpu_disable=1?)."
+    [ "$(cat "$P/$RTX/vendor")" = 0x10de ] || fallo "$RTX no es de NVIDIA."
+    G=$(grupo "$RTX"); [ -n "$G" ] || fallo "sin grupo IOMMU (¿IOMMU desactivado?)."
+    for d in /sys/kernel/iommu_groups/"$G"/devices/*; do
+        b=$(basename "$d"); [ "$b" = "$RTX" ] || [ "$b" = "$AUD" ] ||
+            fallo "el grupo $G tiene más dispositivos ($b): no se pasa la RTX (GPU-0, sin ACS override)."
+    done
+}
+
+a_vfio() {
+    comprobar_grupo
+    modprobe vfio-pci || fallo "no carga vfio-pci."
+    for d in "$RTX" "$AUD"; do
+        [ -e "$P/$d" ] || continue
+        [ "$(drv "$d")" = vfio-pci ] && continue
+        echo vfio-pci > "$P/$d/driver_override"
+        [ -n "$(drv "$d")" ] && echo "$d" > "$P/$d/driver/unbind"
+        echo "$d" > /sys/bus/pci/drivers_probe
+        [ "$(drv "$d")" = vfio-pci ] || fallo "$d no ha quedado en vfio-pci."
+    done
+    G=$(grupo "$RTX")
+    chgrp kvm "/dev/vfio/$G" && chmod 660 "/dev/vfio/$G"
+    echo "RTX en vfio-pci (grupo $G) para la VM."
+    [ -s /var/lib/genesis/vm/rtx.rom ] || leer_rom || true
+}
+
+# vBIOS de la RTX: en portátiles muchas veces no está en la ROM PCI (va en el
+# ACPI del equipo); si se puede leer y es válido (firma 55 AA), genesis-windows
+# se lo pasa a la VM (romfile). Solo lectura.
+leer_rom() {
+    local r="$P/$RTX/rom" t
+    [ -e "$r" ] || { echo "vBIOS: la RTX no expone ROM PCI."; return 1; }
+    t=$(mktemp)
+    echo 1 > "$r" 2>/dev/null && cat "$r" > "$t" 2>/dev/null; echo 0 > "$r" 2>/dev/null
+    if [ "$(head -c 2 "$t" | od -An -tx1 | tr -d ' ')" = 55aa ] && [ "$(stat -c %s "$t")" -ge 65536 ]; then
+        install -m 644 -o 1000 -g 1000 "$t" /var/lib/genesis/vm/rtx.rom
+        echo "vBIOS: leído ($(stat -c %s "$t") bytes) en /var/lib/genesis/vm/rtx.rom."
+    else
+        echo "vBIOS: no se pudo leer de la ROM PCI (normal en portátiles); la VM arranca sin él."
+    fi
+    rm -f "$t"
+}
+
+al_anfitrion() {
+    for d in "$RTX" "$AUD"; do
+        [ -e "$P/$d" ] || continue
+        echo > "$P/$d/driver_override"
+        [ "$(drv "$d")" = vfio-pci ] && echo "$d" > "$P/$d/driver/unbind"
+        echo "$d" > /sys/bus/pci/drivers_probe 2>/dev/null || true
+    done
+    echo "RTX devuelta al anfitrión (controlador: $(drv "$RTX"), en frío si no hay ninguno)."
+}
+
+[ "$(id -u)" = 0 ] || [ "${1:-estado}" = estado ] || fallo "hace falta root (sudo)."
+case "${1:-estado}" in
+    estado) estado ;;
+    rom) [ "$(id -u)" = 0 ] || fallo "hace falta root (sudo)."; leer_rom ;;
+    vfio) a_vfio; estado ;;
+    anfitrion) al_anfitrion; estado ;;
+    arranque) if [ "${GENESIS_VM_GPU:-virtual}" = rtx ]; then a_vfio || echo "genesis-rtx: sigo en modo virtual."; fi; exit 0 ;;
+    *) echo "uso: genesis-rtx estado|vfio|anfitrion|rom|arranque" >&2; exit 2 ;;
+esac

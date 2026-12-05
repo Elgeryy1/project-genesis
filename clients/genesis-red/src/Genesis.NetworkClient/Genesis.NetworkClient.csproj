@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cliente de genesis.net/v1 (genesis-netd en el anfitrión Ubuntu). Sin paquetes NuGet. -->
+  <PropertyGroup>
+    <RootNamespace>Genesis.NetworkClient</RootNamespace>
+  </PropertyGroup>
+</Project>

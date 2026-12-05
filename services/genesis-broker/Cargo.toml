@@ -1,0 +1,12 @@
+[package]
+name = "genesis-broker"
+description = "Broker seguro entre dominios: decide transferencias, portapapeles, URL y notificaciones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+genesis-common = { path = "../genesis-common" }
+serde.workspace = true
+serde_json.workspace = true

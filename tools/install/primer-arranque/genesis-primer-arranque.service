@@ -1,0 +1,14 @@
+[Unit]
+Description=Project Genesis: inventario de solo lectura en el primer arranque
+After=local-fs.target systemd-udev-trigger.service systemd-journald.service
+ConditionPathExists=!/var/lib/genesis/primer-arranque.hecho
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/genesis-primer-arranque
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

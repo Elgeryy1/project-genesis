@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Genesis Red: el Wi-Fi del portátil desde Windows (VM de Project Genesis). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>GenesisRed</AssemblyName>
+    <RootNamespace>GenesisRed</RootNamespace>
+    <Platforms>x64</Platforms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Genesis.NetworkClient\Genesis.NetworkClient.csproj" />
+  </ItemGroup>
+</Project>

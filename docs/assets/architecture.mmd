@@ -1,0 +1,66 @@
+%% Project Genesis architecture (working hypothesis, not approved).
+%% Source of truth for the diagram content; docs/assets/architecture.svg is a hand-drawn rendering of it.
+%% Solid nodes: prototype code exists. Dashed nodes: proposed / design only.
+%% Status per requirement: docs/PROJECT_STATUS.md. Details: docs/ARCHITECTURE.md.
+flowchart TB
+    subgraph HW["Hardware: ASUS ROG Zephyrus G14 (GA403WP)"]
+        direction LR
+        CPU["CPU: Ryzen AI 9 HX 370<br/>4 x Zen 5 + 8 x Zen 5c"]
+        IGPU["iGPU: Radeon 890M<br/>drives the internal panel"]
+        DGPU["dGPU: RTX 5070 Laptop<br/>off the bus in Eco; VFIO, cold only"]
+        ROT["UEFI Secure Boot, fTPM 2.0, AMD-Vi"]
+    end
+
+    subgraph HOST["Management host: Ubuntu 26.04 LTS (minimal, invisible to the user)"]
+        direction TB
+        HYP["Hypervisor: KVM, QEMU, VFIO (RTX assigned only at VM start), swtpm, OVMF<br/>libvirt planned"]
+        subgraph SVC["Host services"]
+            direction LR
+            CORE["genesis-core<br/>domain orchestrator: RTX lease, memory admission,<br/>transaction journal, CPU core placement<br/><i>logic prototype, no libvirt yet</i>"]
+            HWMGR["genesis-hwmgr<br/>hardware API server: profiles, fans, power limits,<br/>battery, dGPU power, closed sysfs allow-list<br/><i>prototype, read-only on host</i>"]
+            BROKER["genesis-broker<br/>inter-domain policy: files, clipboard, URLs,<br/>notifications, vault access; identity from the transport<br/><i>logic prototype, no vsock yet</i>"]
+            NETD["genesis-netd<br/>laptop Wi-Fi for guests over NetworkManager<br/>genesis.net/v1 on loopback; secrets stay on the host<br/><i>prototype, untested on G14</i>"]
+            SHELL["genesis-shell (proposed)<br/>kiosk Wayland compositor on the 890M,<br/>domain borders, secure attention key<br/><i>lab uses cage today</i>"]
+        end
+    end
+
+    API[["Hardware API contract: genesis.hw/v1<br/>api/hardware/genesis.hw.v1.schema.json<br/>closed schemas, bounded frames, deny by default<br/>target: vsock via broker; lab: TCP loopback"]]
+
+    subgraph GUESTS["Guest VMs"]
+        direction LR
+        subgraph WIN["Windows 11 desktop (Personal)<br/>lab VM opens full-screen on the G14, not validated"]
+            GH["G-Helper fork (same UI)<br/>virtualized backend client<br/>Genesis.HardwareClient (C#)"]
+            RED["Genesis Red<br/>tray Wi-Fi app (C#)"]
+        end
+        WORK["Work (proposed)<br/>Linux, allow-listed network,<br/>own encrypted disk"]
+        AI["AI agents (proposed)<br/>Linux, one per agent and project,<br/>egress proxy allow-list, discarded after the task"]
+        DISP["Disposable (proposed)<br/>Linux or Windows from a verified template,<br/>no or isolated network, no persistence"]
+        VAULT["Credential vault (proposed)<br/>minimal Linux, no network,<br/>signs SSH / Git, never exports keys"]
+    end
+
+    subgraph GAMING["Gaming with the full RTX (core goal): the whole RTX goes to one gaming environment at a time, never shared"]
+        direction LR
+        GAME1["'Game' profile, phase 1<br/>same Windows disk booted with the whole RTX (VFIO, cold) and the Zen 5 cores<br/>entering game mode restarts Windows (target under 45 s)<br/>screen: Looking Glass on the panel, or a monitor on HDMI / right USB-C driven by the RTX (VRR)<br/><i>ADR-0011: Accepted (design); prepared, untested</i>"]
+        GAME2["Gaming VM, phase 2<br/>separate, short-lived Windows VM with the RTX while Personal keeps running<br/>needs GPU-2 (RTX reused without a laptop reboot) and a second Windows license<br/><i>ADR-0004: Accepted, conditional on GPU-2; not built</i>"]
+        CONSOLE["'Console' profile: native Windows, dual boot<br/>no VM: native GPU performance, Dynamic Boost, Advanced Optimus, Modern Standby<br/>only legitimate path for Vanguard, FACEIT, EA Javelin; no Work or Vault in this boot<br/><i>ADR-0012: Proposed, pending owner decision</i>"]
+        G2["Gate G2 for virtualized gaming: average FPS at least 85 % and 1 % lows at least 80 % of native<br/>(aspiration 95 %); proposed thresholds, not measured yet"]
+    end
+
+    HW -->|"KVM + AMD-Vi (strict IOMMU)"| HOST
+    HOST -->|"isolated KVM guests"| GUESTS
+    DGPU ==>|"whole RTX, VFIO at VM start"| GAME1
+    DGPU -.->|"phase 2"| GAME2
+    DGPU -.->|"native, no hypervisor"| CONSOLE
+    WIN -->|"same disk, 'Game' profile"| GAME1
+    GAME1 --- G2
+    GAME2 --- G2
+    GH --> API --> HWMGR
+    RED -->|"genesis.net/v1"| NETD
+    VAULT -.->|"reached only via the broker"| BROKER
+
+    classDef proposed stroke-dasharray: 5 4,stroke:#94A3B8,fill:#F8FAFC;
+    classDef contract fill:#FFFBEB,stroke:#D97706;
+    classDef gaming fill:#F0FDF4,stroke:#16A34A;
+    class SHELL,WORK,AI,DISP,VAULT,GAME2,CONSOLE proposed;
+    class API contract;
+    class GAME1,DGPU gaming;

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# =============================================================================
+# genesis-modo — Cambia cómo se ve Windows (Project Genesis). Necesita root.
+#
+#   sudo genesis-modo virtual   gráficos virtuales (siempre funciona; sin juegos)
+#   sudo genesis-modo rtx       la RTX para Windows por VFIO y Looking Glass
+#   genesis-modo                dice el modo actual
+#
+# Si Windows está abierto:
+#   1. deja la marca /run/genesis/cambio-de-modo (genesis-sesion no apagará el
+#      portátil, sino que volverá a abrir Windows) y /run/genesis/cambiando;
+#   2. le pide a Windows que se apague (como el botón de apagado) y espera;
+#   3. cambia el modo (/etc/genesis/vm.conf) y prepara o suelta la RTX;
+#   4. quita /run/genesis/cambiando: genesis-sesion abre Windows en el modo nuevo.
+# Antes (primera ronda en el G14, 2026-12-04) se cambiaba con Windows abierto y
+# el segundo arranque fallaba porque el primero seguía usando el disco.
+# =============================================================================
+set -euo pipefail
+C=/etc/genesis/vm.conf
+actual() { (. "$C" 2>/dev/null; echo "${GENESIS_VM_GPU:-virtual}"); }
+case "${1:-}" in
+    "") echo "Modo de gráficos: $(actual)"; exit 0 ;;
+    virtual|rtx) ;;
+    *) echo "uso: sudo genesis-modo virtual|rtx" >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || { echo "genesis-modo: use sudo." >&2; exit 1; }
+NUEVO=$1
+install -d -m 755 /run/genesis
+trap 'rm -f /run/genesis/cambiando' EXIT
+
+vm_abierta() { pgrep -f 'process=genesis-windows' >/dev/null; }
+if vm_abierta; then
+    touch /run/genesis/cambiando /run/genesis/cambio-de-modo
+    echo "Apagando Windows para cambiar de modo (hasta 2 minutos)..."
+    for m in /run/user/*/genesis/monitor.sock; do
+        [ -S "$m" ] && python3 - "$m" <<'PY' || true
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(2)
+try: s.recv(4096)
+except Exception: pass
+s.sendall(b"system_powerdown\n"); time.sleep(0.5)
+PY
+    done
+    for _ in $(seq 1 120); do vm_abierta || break; sleep 1; done
+    if vm_abierta; then
+        echo "genesis-modo: Windows no se ha apagado en 2 minutos; no cambio nada." >&2
+        rm -f /run/genesis/cambio-de-modo
+        exit 1
+    fi
+fi
+
+install -d -m 755 /etc/genesis; touch "$C"
+if grep -q '^GENESIS_VM_GPU=' "$C"; then sed -i "s/^GENESIS_VM_GPU=.*/GENESIS_VM_GPU=$NUEVO/" "$C"
+else echo "GENESIS_VM_GPU=$NUEVO" >> "$C"; fi
+if [ "$NUEVO" = rtx ]; then /usr/local/sbin/genesis-rtx vfio; else /usr/local/sbin/genesis-rtx anfitrion; fi
+echo "Modo de gráficos: $NUEVO."
+[ -e /run/genesis/cambio-de-modo ] && echo "Windows se vuelve a abrir solo en la pantalla del portátil (Ctrl+Alt+F1)."

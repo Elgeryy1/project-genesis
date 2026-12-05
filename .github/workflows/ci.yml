@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release -p genesis-hwmgr
+
+  dotnet:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Servidor de laboratorio para las pruebas de integración
+        run: cargo build --release -p genesis-hwmgr
+        working-directory: services
+      - run: dotnet test clients/ghelper-backend
+
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Estado solo en PROJECT_STATUS.md (ADR-0001)
+        run: python -I tools/ci/check_status_tables.py .
+      - name: Pruebas de herramientas
+        run: python -I -m unittest discover -s tools/benchmarks/tests -t tools/benchmarks
+      - name: Sintaxis y estilo de los scripts de shell
+        run: |
+          bash -n tools/diagnostics/linux/genesis-inventory.sh
+          shellcheck tools/diagnostics/linux/genesis-inventory.sh
+          bash tools/diagnostics/linux/tests/run-fake-sysfs.sh
+          bash -n tools/benchmarks/linux/measure-idle.sh
+          shellcheck tools/benchmarks/linux/measure-idle.sh
+          bash tools/benchmarks/linux/tests/run-fake-tree.sh
+      - name: El esquema de la API es JSON válido
+        run: python -I -c "import json;json.load(open('api/hardware/genesis.hw.v1.schema.json',encoding='utf-8'))"

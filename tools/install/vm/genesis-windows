@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# =============================================================================
+# genesis-windows — Arranca la VM de Windows a pantalla completa (Project
+# Genesis). Lo lanza genesis-sesion dentro de cage, como el usuario genesis.
+#
+# - QEMU con KVM, UEFI con Secure Boot (OVMF) y TPM 2.0 emulado (swtpm).
+# - Disco: /var/lib/genesis/vm/windows.qcow2 (NVMe virtual).
+# - Red: NAT de usuario (Wi-Fi o cable del anfitrión), virtio-net si Windows ya
+#   tiene sus controladores. 10.0.2.2 en Windows es el 127.0.0.1 de Ubuntu: así
+#   llega el G-Helper de Genesis a genesis-hwmgr (127.0.0.1:47800).
+# - Identidad: Windows ve el modelo y la BIOS del portátil (SMBIOS copiado del
+#   anfitrión, sin números de serie), para que G-Helper lo reconozca.
+# - Agente de QEMU (virtio-serial), balón de memoria, vsock y sonido (PipeWire).
+# - Dos modos de gráficos (/etc/genesis/vm.conf, GENESIS_VM_GPU):
+#     virtual: VGA estándar a pantalla completa con la ventana GTK de QEMU.
+#     rtx:     la RTX por VFIO (la deja preparada genesis-rtx.service) y la
+#              imagen por Looking Glass a pantalla completa. Si la RTX no está
+#              lista, se vuelve al modo virtual.
+# - Si Ubuntu se apaga (botón de encendido, «sudo poweroff»), pide a Windows que
+#   se apague y le da hasta 90 s antes de que systemd corte.
+#
+# Códigos de salida: 0 = Windows se apagó solo; otro = fallo de QEMU.
+# =============================================================================
+set -uo pipefail
+
+VM=/var/lib/genesis/vm
+# shellcheck source=/dev/null
+[ -z "${GENESIS_SIN_CONF:-}" ] && [ -r /etc/genesis/vm.conf ] && . /etc/genesis/vm.conf
+: "${GENESIS_VM_MEM:=16G}"
+: "${GENESIS_VM_CPUS:=16}"      # 8 núcleos × 2 hilos; el anfitrión se queda 8 hilos
+: "${GENESIS_VM_GPU:=virtual}"  # virtual | rtx
+: "${GENESIS_VM_RTX:=0000:64:00.0}"
+: "${GENESIS_VM_NIC:=auto}"     # auto | virtio-net-pci | e1000e
+: "${GENESIS_VM_AUDIO:=auto}"   # auto | pipewire | none
+: "${GENESIS_VM_DISPLAY:=gtk,full-screen=on,zoom-to-fit=on,show-menubar=off,window-close=off}"
+: "${GENESIS_LG_SHM:=/dev/shm/looking-glass}"
+: "${GENESIS_LG_MB:=128}"
+# genesis-sesion fuerza el modo virtual si Windows no arranca con la RTX.
+[ -n "${GENESIS_VM_GPU_FORZADO:-}" ] && GENESIS_VM_GPU=$GENESIS_VM_GPU_FORZADO
+
+RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/genesis"
+mkdir -p "$RUN"
+MON="$RUN/monitor.sock"
+LOGD="${GENESIS_LOG_DIR:-$RUN}"
+LOG="$LOGD/qemu.log"
+log() { echo "genesis-windows: $*" >&2; }
+
+for f in windows.qcow2 OVMF_VARS.fd tpm; do
+    [ -e "$VM/$f" ] || { log "falta $VM/$f (¿Windows instalado?)."; exit 2; }
+done
+[ -w /dev/kvm ] || { log "sin acceso a /dev/kvm (¿usuario en el grupo kvm?)."; exit 2; }
+# Un solo Windows a la vez: dos QEMU sobre el mismo disco lo corromperían (QEMU
+# lo impide con un bloqueo, pero el error no se entendía; primera ronda, 2026-12-04).
+if pgrep -f 'process=genesis-windows' >/dev/null; then
+    log "ya hay un Windows en marcha (¿otra sesión, Ctrl+Alt+F1?). Ciérrelo antes de abrir otro."
+    exit 4
+fi
+
+pkill -u "$(id -u)" -f "swtpm socket --tpmstate dir=$VM/tpm" 2>/dev/null || true
+rm -f "$RUN/swtpm.sock" "$MON" "$RUN/qga.sock"
+swtpm socket --tpmstate dir="$VM/tpm" --tpm2 --ctrl type=unixio,path="$RUN/swtpm.sock" \
+    --terminate --daemon --log file="$LOGD/swtpm.log" ||
+    { log "no arranca el TPM emulado (swtpm)."; exit 2; }
+
+# ---- Identidad del equipo (SMBIOS) sin números de serie -----------------------
+: "${GENESIS_DMI:=/sys/class/dmi/id}"   # otra carpeta solo para pruebas fuera del G14
+dmi() { tr -d '\n' < "$GENESIS_DMI/$1" 2>/dev/null | sed 's/,/,,/g'; }
+SMBIOS=()
+if [ -r "$GENESIS_DMI/product_name" ]; then
+    SMBIOS=(-smbios "type=0,vendor=$(dmi bios_vendor),version=$(dmi bios_version),date=$(dmi bios_date)"
+            -smbios "type=1,manufacturer=$(dmi sys_vendor),product=$(dmi product_name),family=$(dmi product_family),sku=$(dmi product_sku)"
+            -smbios "type=2,manufacturer=$(dmi board_vendor),product=$(dmi board_name)")
+fi
+
+# ---- Red ----------------------------------------------------------------------------
+NIC=$GENESIS_VM_NIC
+if [ "$NIC" = auto ]; then
+    # virtio-net solo cuando Windows ya tiene NetKVM (lo instala setup.ps1 y deja la marca).
+    [ -e "$VM/invitado-preparado" ] && NIC=virtio-net-pci || NIC=e1000e
+fi
+
+# ---- Sonido -------------------------------------------------------------------------
+AUDIO=()
+case "$GENESIS_VM_AUDIO" in
+    none) ;;
+    *) if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/pipewire-0" ] || [ "$GENESIS_VM_AUDIO" = pipewire ]; then
+           AUDIO=(-audiodev pipewire,id=snd0 -device ich9-intel-hda -device hda-duplex,audiodev=snd0)
+       fi ;;
+esac
+
+# ---- CD opcional (preparación del invitado: invitado.sh) ------------------------------
+CD=()
+[ -n "${GENESIS_VM_CD:-}" ] && [ -r "$GENESIS_VM_CD" ] &&
+    CD=(-drive "file=$GENESIS_VM_CD,if=none,id=cdg,media=cdrom,readonly=on" -device ide-cd,drive=cdg,bus=ide.0)
+
+# ---- vsock (transporte de producto para G-Helper; el de laboratorio es TCP) --------
+VSOCK=()
+[ -w /dev/vhost-vsock ] && VSOCK=(-device vhost-vsock-pci,guest-cid=3)
+
+# ---- Gráficos ---------------------------------------------------------------------
+GPU=() ; MODO=virtual
+if [ "$GENESIS_VM_GPU" = rtx ]; then
+    AUDIO_FN="${GENESIS_VM_RTX%.*}.1"
+    DRV=$(basename "$(readlink -f "/sys/bus/pci/devices/$GENESIS_VM_RTX/driver" 2>/dev/null)" 2>/dev/null)
+    GRP=$(basename "$(readlink -f "/sys/bus/pci/devices/$GENESIS_VM_RTX/iommu_group" 2>/dev/null)" 2>/dev/null)
+    if [ "$DRV" = vfio-pci ] && [ -n "$GRP" ] && [ -w "/dev/vfio/$GRP" ]; then
+        MODO=rtx
+        # La RTX y su audio en un puerto PCIe propio, como en el portátil; la
+        # batería virtual (SSDT) porque el controlador de NVIDIA para portátiles
+        # no arranca (código 43) si no ve batería; y el vBIOS si se pudo leer.
+        ROM=""; [ -r "$VM/rtx.rom" ] && ROM=",romfile=$VM/rtx.rom"
+        BAT=(); [ -r "$VM/bateria-virtual.aml" ] && BAT=(-acpitable "file=$VM/bateria-virtual.aml")
+        GPU=(-device pcie-root-port,id=rprtx,bus=pcie.0,chassis=10,slot=10
+             -device "vfio-pci,host=$GENESIS_VM_RTX,bus=rprtx,addr=00.0,multifunction=on$ROM"
+             -device "vfio-pci,host=$AUDIO_FN,bus=rprtx,addr=00.1"
+             "${BAT[@]}"
+             -object "memory-backend-file,id=lgmem,share=on,mem-path=$GENESIS_LG_SHM,size=${GENESIS_LG_MB}M"
+             -device ivshmem-plain,memdev=lgmem
+             -spice addr=127.0.0.1,port=5900,disable-ticketing=on
+             -device virtio-serial-pci,id=vser1
+             -chardev spicevmc,id=vdagent,name=vdagent
+             -device virtserialport,bus=vser1.0,chardev=vdagent,name=com.redhat.spice.0
+             -device VGA,vgamem_mb=64 -display none)
+    else
+        log "modo rtx pedido pero la RTX no está lista (controlador «${DRV:-ninguno}», grupo «${GRP:-?}»): modo virtual."
+    fi
+fi
+[ "$MODO" = virtual ] && GPU=(-device VGA,vgamem_mb=64 -display "$GENESIS_VM_DISPLAY")
+log "modo de gráficos: $MODO; red: $NIC; sonido: ${AUDIO:+pipewire}${AUDIO:-no}; vsock: ${VSOCK:+sí}${VSOCK:-no}"
+
+apagar_windows() {
+    log "pidiendo a Windows que se apague..."
+    python3 - "$MON" <<'PY' 2>/dev/null || true
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(2)
+try: s.recv(4096)
+except Exception: pass
+s.sendall(b"system_powerdown\n"); time.sleep(0.5)
+PY
+    for _ in $(seq 1 85); do kill -0 "$QEMU" 2>/dev/null || return; sleep 1; done
+    kill "$QEMU" 2>/dev/null
+}
+trap 'apagar_windows' TERM HUP INT
+
+GDK_BACKEND=wayland qemu-system-x86_64 -name "Windows",process=genesis-windows \
+    -machine q35,smm=on,accel=kvm -m "$GENESIS_VM_MEM" \
+    -smp "$GENESIS_VM_CPUS",sockets=1,cores=$((GENESIS_VM_CPUS / 2)),threads=2 \
+    -cpu host,topoext=on,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_synic,hv_stimer,hv_time,hv_frequencies,hv_tlbflush,hv_ipi,hv_runtime \
+    -global driver=cfi.pflash01,property=secure,value=on \
+    -global ICH9-LPC.disable_s3=1 -global ICH9-LPC.disable_s4=1 \
+    -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd \
+    -drive if=pflash,format=raw,unit=1,file="$VM/OVMF_VARS.fd" \
+    -chardev socket,id=chrtpm,path="$RUN/swtpm.sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
+    -drive file="$VM/windows.qcow2",if=none,id=disco,format=qcow2,cache=none,aio=threads,discard=unmap \
+    -device nvme,drive=disco,serial=GENESIS0001,bootindex=1 \
+    -nic user,model="$NIC" \
+    -device qemu-xhci -device usb-tablet \
+    -device virtio-serial-pci,id=vser0 \
+    -chardev socket,path="$RUN/qga.sock",server=on,wait=off,id=qga0 \
+    -device virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0 \
+    -device virtio-balloon-pci \
+    "${SMBIOS[@]}" "${AUDIO[@]}" "${VSOCK[@]}" "${CD[@]}" "${GPU[@]}" \
+    -monitor unix:"$MON",server,nowait -rtc base=localtime \
+    >"$LOG" 2>&1 &
+QEMU=$!
+
+# En modo RTX lo que se ve es el visor de Looking Glass (en cage), no QEMU.
+if [ "$MODO" = rtx ]; then
+    (
+        sleep 3
+        while kill -0 "$QEMU" 2>/dev/null; do
+            looking-glass-client app:shmFile="$GENESIS_LG_SHM" win:fullScreen=yes \
+                spice:host=127.0.0.1 spice:port=5900 win:noScreensaver=yes input:grabKeyboardOnFocus=yes \
+                >>"$LOGD/looking-glass.log" 2>&1
+            sleep 2
+        done
+    ) &
+fi
+
+wait "$QEMU"; RC=$?
+# Si una señal cortó la espera (código > 128), el trap ya ha esperado a que
+# Windows se apague; «wait» devuelve entonces el código real de QEMU, que bash
+# guarda aunque el proceso ya haya terminado.
+while [ "$RC" -gt 128 ]; do
+    wait "$QEMU"; RC=$?
+    kill -0 "$QEMU" 2>/dev/null || break
+done
+pkill -u "$(id -u)" -x looking-glass-client 2>/dev/null || true
+grep -q 'terminating on signal' "$LOG" && [ "$RC" -eq 0 ] && RC=3   # cortado, no apagado por Windows
+exit "$RC"

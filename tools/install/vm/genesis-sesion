@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# =============================================================================
+# genesis-sesion — Sesión de Project Genesis en el panel del portátil.
+#
+# La lanza /etc/profile.d/zz-genesis-sesion.sh al iniciar sesión el usuario
+# genesis en tty1 (inicio automático). Abre cage (compositor Wayland de una sola
+# ventana) con la VM de Windows a pantalla completa.
+#
+# - cage usa solo la GPU AMD (la que pinta el panel); la RTX no se toca.
+# - Registros en ~/.local/state/genesis/AAAAMMDD-HHMMSS/ (en el SSD), para poder
+#   leerlos después desde Windows: sesion.log (cage), qemu.log y entorno.txt.
+# - Windows se apaga solo   -> se apaga el portátil.
+# - La VM falla o no existe -> se queda en la consola con un aviso.
+# - Para no abrir Windows:  crear ~/.genesis-sin-windows, o usar otra consola
+#                           (Ctrl+Alt+F2).
+# =============================================================================
+set -u
+DIR="$HOME/.local/state/genesis/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$DIR"
+ls -1dt "$HOME"/.local/state/genesis/2* 2>/dev/null | tail -n +21 | xargs -r rm -rf   # guarda 20
+LOG="$DIR/sesion-1.log"
+export GENESIS_LOG_DIR="$DIR"
+
+# Tarjeta DRM de la GPU AMD. WLR_DRM_DEVICES separa con «:», así que va la ruta
+# /dev/dri/cardN, no la de by-path (que lleva «:» en la dirección PCI).
+AMD=""
+for c in /sys/class/drm/card[0-9]; do
+    [ "$(basename "$(readlink -f "$c/device/driver" 2>/dev/null)")" = amdgpu ] && { AMD="/dev/dri/$(basename "$c")"; break; }
+done
+[ -n "$AMD" ] && export WLR_DRM_DEVICES="$AMD"
+
+{
+    echo "Fecha: $(date -Is)"; echo "Núcleo: $(uname -r)"
+    echo "GPU AMD para cage: ${AMD:-(no encontrada)}"
+    for c in /sys/class/drm/card[0-9]; do
+        echo "$(basename "$c"): $(basename "$(readlink -f "$c/device")") $(basename "$(readlink -f "$c/device/driver" 2>/dev/null)")"
+    done
+    ls -l /dev/dri/ 2>&1
+    echo "Grupos: $(id -nG)"; echo "XDG_SESSION_ID=${XDG_SESSION_ID:-} XDG_SEAT=${XDG_SEAT:-} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}"
+    ls /usr/lib/x86_64-linux-gnu/dri/ 2>&1 | tr '\n' ' '; echo
+} > "$DIR/entorno.txt" 2>&1
+
+# Una vuelta de cage + Windows. Devuelve el código de cage y deja el registro en $LOG.
+vuelta() {   # vuelta NOMBRE_DEL_REGISTRO [VARIABLE=valor...]
+    LOG="$DIR/$1"; shift
+    env "$@" cage -d -s -- /usr/local/bin/genesis-windows >"$LOG" 2>&1
+    local rc=$?
+    echo "cage terminó con código $rc ($(date -Is))" >> "$LOG"
+    return $rc
+}
+# genesis-modo deja esta marca al cambiar de modo: Windows se apaga por eso, no
+# porque el usuario quiera apagar el portátil, y hay que volver a abrirlo.
+MARCA=/run/genesis/cambio-de-modo
+cambio_de_modo() { [ -e "$MARCA" ] && [ "$(stat -c %Y "$MARCA")" -ge "$T0" ]; }
+
+clear
+N=0
+while :; do
+    N=$((N + 1)); T0=$(date +%s)
+    printf '\n  Project Genesis: abriendo Windows...\n\n'
+    vuelta "sesion-$N.log"; RC=$?
+    # Si cage no ha podido crear su dibujado (fallo de EGL/GPU), segundo intento
+    # con el de software de wlroots (pixman): más lento, pero no depende de Mesa.
+    if [ "$RC" -ne 0 ] && grep -qE 'Unable to create the wlroots renderer|Could not initialize renderer' "$LOG"; then
+        printf '  La pantalla acelerada ha fallado; probando sin aceleración...\n\n'
+        vuelta "sesion-$N-pixman.log" WLR_RENDERER=pixman; RC=$?
+    fi
+    # Si falla con la RTX, Windows se vuelve a abrir en modo virtual (solo en esta
+    # sesión; el modo guardado no cambia) y se avisa.
+    if [ "$RC" -ne 0 ] && ! cambio_de_modo && grep -q 'modo de gráficos: rtx' "$LOG"; then
+        printf '  Windows no ha podido arrancar con la RTX. Abriendo en modo virtual...\n'
+        printf '  (registros en %s; para volver: sudo genesis-modo virtual)\n\n' "$DIR"
+        sleep 4
+        vuelta "sesion-$N-virtual.log" GENESIS_VM_GPU_FORZADO=virtual; RC=$?
+    fi
+    if cambio_de_modo; then
+        printf '\n  Cambio de modo: volviendo a abrir Windows...\n'
+        for _ in $(seq 1 120); do [ -e /run/genesis/cambiando ] || break; sleep 1; done
+        continue
+    fi
+    break
+done
+if [ "$RC" -eq 0 ]; then
+    printf '\n  Windows se ha apagado. Apagando el equipo...\n'
+    sync; sleep 2
+    systemctl poweroff
+    exit 0
+fi
+sync
+printf '\n  Project Genesis: la máquina de Windows terminó con error (código %s).\n' "$RC"
+printf '  Registros guardados en %s\n' "$DIR"
+printf '  Para volver a intentarlo: genesis-sesion. Para apagar: sudo poweroff\n\n'
+tail -n 15 "$LOG" 2>/dev/null
