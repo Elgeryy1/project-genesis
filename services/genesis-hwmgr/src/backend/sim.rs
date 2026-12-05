@@ -110,6 +110,7 @@ impl HardwareBackend for SimBackend {
             energy_design_mwh: Some(73_000),
             power_now_mw: Some(if self.ac_online { 0 } else { 9_500 }),
             cycle_count: None,
+            charge_limit: Some(self.charge_limit),
         })
     }
     fn fans(&self) -> Result<Vec<FanReading>, BackendError> {

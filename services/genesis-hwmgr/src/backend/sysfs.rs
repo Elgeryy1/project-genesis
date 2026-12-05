@@ -194,6 +194,11 @@ fn parse_u32(s: &str, what: &str) -> Result<u32, BackendError> {
         .map_err(|_| BackendError::Io(format!("valor no numérico en {what}: {s:?}")))
 }
 
+/// µA·µV (o µAh·µV) → mW (o mWh): divide entre 10⁹. Sin desbordamiento con valores reales.
+fn micro_product_to_milli(a: u64, b: u64) -> Option<u64> {
+    a.checked_mul(b).map(|v| v / 1_000_000_000)
+}
+
 impl HardwareBackend for SysfsBackend {
     fn firmware_mode(&self) -> Result<FirmwareMode, BackendError> {
         match self.read_key("platform_profile")?.as_str() {
@@ -265,6 +270,13 @@ impl HardwareBackend for SysfsBackend {
                 .ok()
                 .and_then(|s| s.parse::<u64>().ok())
         };
+        // Algunos controladores publican la corriente con signo (negativa al descargar).
+        let opt_abs = |f: &str| {
+            self.read(&dir.join(f))
+                .ok()
+                .and_then(|s| s.parse::<i64>().ok())
+                .map(|v| v.unsigned_abs())
+        };
         let percent = parse_u32(&self.read(&dir.join("capacity"))?, "capacity")?.min(100) as u8;
         let ac_online = self
             .read_key("ac_online")
@@ -277,11 +289,28 @@ impl HardwareBackend for SysfsBackend {
                 .unwrap_or_else(|_| "Unknown".into())
                 .to_lowercase(),
             ac_online,
-            // power_supply publica µWh y µW.
-            energy_full_mwh: opt("energy_full").map(|v| (v / 1000) as u32),
-            energy_design_mwh: opt("energy_full_design").map(|v| (v / 1000) as u32),
-            power_now_mw: opt("power_now").map(|v| (v / 1000) as u32),
+            // power_supply publica energía (µWh, µW) o, como la BAT1 del GA403WP, carga
+            // (µAh, µA) y tensión (µV). Con carga: energía = carga × tensión mínima de
+            // diseño y potencia = corriente × tensión actual.
+            energy_full_mwh: opt("energy_full")
+                .map(|v| v / 1000)
+                .or_else(|| micro_product_to_milli(opt("charge_full")?, opt("voltage_min_design")?))
+                .map(|v| v as u32),
+            energy_design_mwh: opt("energy_full_design")
+                .map(|v| v / 1000)
+                .or_else(|| {
+                    micro_product_to_milli(opt("charge_full_design")?, opt("voltage_min_design")?)
+                })
+                .map(|v| v as u32),
+            power_now_mw: opt("power_now")
+                .map(|v| v / 1000)
+                .or_else(|| micro_product_to_milli(opt_abs("current_now")?, opt("voltage_now")?))
+                .map(|v| v as u32),
             cycle_count: opt("cycle_count").map(|v| v as u32),
+            charge_limit: self
+                .read_key("charge_limit")
+                .ok()
+                .and_then(|s| s.parse::<u8>().ok()),
         })
     }
 
@@ -482,6 +511,35 @@ mod tests {
             b.set_dgpu_power(false),
             Err(BackendError::Refused(_))
         ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// La BAT1 real del GA403WP (2026-12-05) publica carga y tensión, no energía.
+    #[test]
+    fn battery_reported_as_charge_is_converted_to_energy() {
+        let dir = tmp("charge");
+        fake_sysfs(&dir);
+        let p = ga403wp();
+        let bat = dir.join(&p.sysfs["battery_dir"]);
+        fs::remove_file(bat.join("energy_full")).unwrap();
+        fs::remove_file(bat.join("power_now")).unwrap();
+        for (f, v) in [
+            ("charge_full", "4216000"),
+            ("charge_full_design", "4580000"),
+            ("voltage_min_design", "15939000"),
+            ("voltage_now", "16000000"),
+            ("current_now", "-600000"),
+            ("charge_control_end_threshold", "80"),
+        ] {
+            fs::write(bat.join(f), v).unwrap();
+        }
+        let b = SysfsBackend::new(&dir, &p);
+        let s = b.battery().unwrap();
+        assert_eq!(s.energy_full_mwh, Some(67_198));
+        assert_eq!(s.energy_design_mwh, Some(73_000));
+        // 0,6 A × 16 V = 9,6 W, aunque el controlador la publique con signo.
+        assert_eq!(s.power_now_mw, Some(9_600));
+        assert_eq!(s.charge_limit, Some(80));
         let _ = fs::remove_dir_all(&dir);
     }
 }

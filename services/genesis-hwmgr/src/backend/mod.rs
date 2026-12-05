@@ -40,6 +40,8 @@ pub struct BatteryStatus {
     pub energy_design_mwh: Option<u32>,
     pub power_now_mw: Option<u32>,
     pub cycle_count: Option<u32>,
+    /// Límite de carga leído del hardware, si el backend lo sabe.
+    pub charge_limit: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

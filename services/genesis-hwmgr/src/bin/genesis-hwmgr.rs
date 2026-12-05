@@ -148,7 +148,9 @@ fn serve<B: HardwareBackend + 'static>(args: Args, profile: HardwareProfile, bac
     };
     let t0 = Instant::now();
     let now = move || t0.elapsed().as_millis() as u64;
-    if let Err(e) = mgr.startup(now()) {
+    if args.read_only {
+        mgr.startup_read_only(now());
+    } else if let Err(e) = mgr.startup(now()) {
         eprintln!("genesis-hwmgr: al aplicar los ajustes: {}", e.message);
     }
     let mgr = Arc::new(Mutex::new(mgr));

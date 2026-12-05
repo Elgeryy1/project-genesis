@@ -138,7 +138,29 @@ pub struct HardwareManager<B: HardwareBackend> {
     /// Modo de GPU que pidió la política automática y aún no se pudo aplicar
     /// (p. ej., la RTX estaba arrendada). Se reintenta en cada tick.
     pending_auto_gpu: Option<GpuMode>,
+    /// Segunda escritura de los límites tras un cambio de modo (ver
+    /// `LIMITS_SETTLE_MS`).
+    limits_reapply: LimitsReapply,
     dirty: bool,
+}
+
+/// Tras escribir el modo de firmware, el G14 GA403WP aplica los límites de
+/// fábrica de ese modo con retraso y pisa los que se escriben justo después:
+/// medido el 2026-12-05 (Ubuntu, kernel 7.0.0-44, RAPL, todos los núcleos),
+/// con 0,5 y 1 s de espera el paquete sigue en ~80 W; con 2, 3, 4 y 6 s los
+/// límites se cumplen. G-Helper en Windows usa la misma llamada (DEVS
+/// 0x001200A0/A3/C1 → ALIB 0x0C). Por eso los límites se escriben al aplicar el
+/// perfil y otra vez pasado este margen.
+const LIMITS_SETTLE_MS: u64 = 3000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum LimitsReapply {
+    #[default]
+    Idle,
+    /// Pedida al aplicar un perfil; el siguiente `tick` fija el momento.
+    Requested,
+    /// Toca reescribir los límites a partir de este instante.
+    Due(u64),
 }
 
 fn backend_err(e: BackendError) -> ApiError {
@@ -181,6 +203,7 @@ impl<B: HardwareBackend> HardwareManager<B> {
             last_ac: None,
             watchdog: Watchdog::default(),
             pending_auto_gpu: None,
+            limits_reapply: LimitsReapply::Idle,
             dirty: false,
         })
     }
@@ -210,6 +233,16 @@ impl<B: HardwareBackend> HardwareManager<B> {
     /// aplican los límites recortados, que es lo prudente.
     fn read_ac(&self) -> bool {
         self.backend.battery().map(|b| b.ac_online).unwrap_or(false)
+    }
+
+    /// Arranque con un backend de solo lectura: no intenta aplicar los ajustes
+    /// guardados (se rechazarían) y lo deja en la auditoría como `skipped`, no
+    /// como un error en cada arranque.
+    pub fn startup_read_only(&mut self, now_ms: u64) {
+        self.last_ac = Some(self.read_ac());
+        let mut rec = AuditRecord::new(now_ms, &Principal::host(), "startup", "skipped");
+        rec.detail = Some("solo lectura: no se aplican los ajustes guardados".into());
+        self.audit.record(rec);
     }
 
     /// Aplica los ajustes guardados al arrancar el servicio.
@@ -273,16 +306,60 @@ impl<B: HardwareBackend> HardwareManager<B> {
             }
         }
         if self.watchdog.tripped {
+            self.limits_reapply = LimitsReapply::Idle;
             return Ok(());
         }
+        if self.write_limits(id, ac, custom)? {
+            self.limits_reapply = LimitsReapply::Requested;
+        }
+        Ok(())
+    }
+
+    /// Escribe los límites del perfil; devuelve si escribió alguno.
+    fn write_limits(&mut self, id: ProfileId, ac: bool, custom: bool) -> Result<bool, ApiError> {
+        let mut any = false;
         for (k, v) in self.effective_limits(id, ac) {
             // Sin curva personalizada el firmware ignora los límites del APU (requires_fan_curve).
             if is_apu(k) && self.profile.ppt_requires_fan_curve && !custom {
                 continue;
             }
             self.backend.set_power_limit(k, v).map_err(backend_err)?;
+            any = true;
         }
-        Ok(())
+        Ok(any)
+    }
+
+    /// Segunda escritura de los límites, `LIMITS_SETTLE_MS` después del cambio de modo.
+    fn reapply_limits_when_due(&mut self, ac: bool, now_ms: u64) {
+        match self.limits_reapply {
+            LimitsReapply::Idle => {}
+            LimitsReapply::Requested => {
+                self.limits_reapply = LimitsReapply::Due(now_ms + LIMITS_SETTLE_MS);
+            }
+            LimitsReapply::Due(t) if now_ms >= t => {
+                self.limits_reapply = LimitsReapply::Idle;
+                if self.watchdog.tripped {
+                    return;
+                }
+                let id = self.settings.active;
+                let custom = self
+                    .settings
+                    .profiles
+                    .get(&id)
+                    .map(|ps| !ps.curves.is_empty())
+                    .unwrap_or(false);
+                let r = self.write_limits(id, ac, custom);
+                let mut rec = AuditRecord::new(
+                    now_ms,
+                    &Principal::host(),
+                    "LimitsReapplied",
+                    if r.is_ok() { "ok" } else { "error" },
+                );
+                rec.detail = r.err().map(|e| e.message);
+                self.audit.record(rec);
+            }
+            LimitsReapply::Due(_) => {}
+        }
     }
 
     /// Cambia los ajustes con `f` y, si afectan al perfil activo, los aplica.
@@ -533,8 +610,10 @@ impl<B: HardwareBackend> HardwareManager<B> {
             }
             GetBatteryStatus => {
                 let b = self.backend.battery().map_err(backend_err)?;
+                // Manda lo medido; si el backend no lo sabe, el último valor aplicado.
+                let charge_limit = b.charge_limit.or(self.settings.charge_limit);
                 let mut v = serde_json::to_value(&b).unwrap();
-                v["charge_limit"] = json!(self.settings.charge_limit);
+                v["charge_limit"] = json!(charge_limit);
                 Ok(Outcome::Ok(v))
             }
             SetChargeLimit(crate::protocol::SetChargeLimit { percent }) => {
@@ -734,6 +813,7 @@ impl<B: HardwareBackend> HardwareManager<B> {
         }
 
         self.retry_auto_gpu(now_ms);
+        self.reapply_limits_when_due(ac, now_ms);
 
         for msg in self.gpu.tick(&mut self.backend, ac, now_ms) {
             let mut rec = AuditRecord::new(now_ms, &host, "GpuTick", "info");
@@ -1163,6 +1243,56 @@ mod tests {
     }
 
     #[test]
+    fn limits_are_written_again_after_the_firmware_settles() {
+        let (mut m, audit) = mgr();
+        let w = personal();
+        m.backend_mut().ac_online = true;
+        m.tick(0);
+        m.handle(
+            &w,
+            &req(
+                "a",
+                "SetFanCurve",
+                json!({"profile": "custom2", "fan": "cpu", "points": turbo_curve()}),
+            ),
+            0,
+        );
+        m.handle(
+            &w,
+            &req(
+                "b",
+                "SetPowerLimits",
+                json!({"profile": "custom2", "spl_w": 60, "sppt_w": 70, "fppt_w": 80}),
+            ),
+            0,
+        );
+        m.handle(
+            &w,
+            &req("c", "SetPowerProfile", json!({"profile": "custom2"})),
+            0,
+        );
+        m.backend_mut().writes.clear();
+        m.tick(1_000); // fija el momento: 1 000 + LIMITS_SETTLE_MS
+        m.tick(2_000);
+        assert!(m.backend().writes.is_empty(), "{:?}", m.backend().writes);
+        m.tick(4_000);
+        let writes = m.backend().writes.clone();
+        assert!(writes.contains(&"limit:SplW=60".to_string()), "{writes:?}");
+        assert!(writes.contains(&"limit:FpptW=80".to_string()), "{writes:?}");
+        assert!(!writes.iter().any(|x| x.starts_with("mode=")), "{writes:?}");
+        // Solo una vez por cambio de modo.
+        m.backend_mut().writes.clear();
+        m.tick(10_000);
+        assert!(m.backend().writes.is_empty(), "{:?}", m.backend().writes);
+        assert!(audit
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.op == "LimitsReapplied" && r.outcome == "ok"));
+    }
+
+    #[test]
     fn backend_failure_rolls_back_settings() {
         let (mut m, _) = mgr();
         let w = personal();
@@ -1327,6 +1457,21 @@ mod tests {
             HardwareManager::new(ga403wp(), b, Box::new(MemoryAudit::default()), None).unwrap();
         m.startup(0).unwrap();
         assert_eq!(m.last_ac, Some(false));
+    }
+
+    #[test]
+    fn read_only_startup_writes_nothing_and_is_not_an_error() {
+        let audit = MemoryAudit::default();
+        let b = crate::backend::readonly::ReadOnlyBackend::new(SimBackend::default());
+        let mut m = HardwareManager::new(ga403wp(), b, Box::new(audit.clone()), None).unwrap();
+        m.startup_read_only(0);
+        assert!(m.backend_mut().inner().writes.is_empty());
+        assert_eq!(m.last_ac, Some(SimBackend::default().ac_online));
+        let recs = audit.0.lock().unwrap();
+        assert_eq!(
+            (recs[0].op.as_str(), recs[0].outcome.as_str()),
+            ("startup", "skipped")
+        );
     }
 
     #[test]
