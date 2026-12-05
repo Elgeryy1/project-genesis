@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""genesis-navegador — Chromium aislado en una VM desechable (Project Genesis).
+"""genesis-navegador — Google Chrome aislado en una VM desechable (Project Genesis).
 
 Prototipo de la Fase 1 (docs/DOMINIO_NAVEGADOR.md). Por cada sesión:
 
@@ -8,11 +8,11 @@ Prototipo de la Fase 1 (docs/DOMINIO_NAVEGADOR.md). Por cada sesión:
 2. Red por passt (lanzado por QEMU) con --no-map-gw: la VM sale a Internet pero no puede llegar
    al 127.0.0.1 del anfitrión (genesis-hwmgr, genesis-netd...).
 3. Un sway anidado como «marco» del dominio: dibuja el borde de color del
-   dominio alrededor de cada ventana y recibe la de Chromium por waypipe sobre
+   dominio alrededor de cada ventana y recibe la de Chrome por waypipe sobre
    vsock (puerto propio de la sesión). La VM no puede elegir el color: lo pone
    el anfitrión.
 4. QEMU sin pantalla, sin carpetas compartidas, sin portapapeles de SPICE.
-5. Al cerrar Chromium la VM se apaga; al cerrar el marco se le pide que se
+5. Al cerrar Chrome la VM se apaga; al cerrar el marco se le pide que se
    apague. En los dos casos se borran el disco temporal y los ficheros de la
    sesión.
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import os
 import re
 import shutil
@@ -108,7 +109,7 @@ def config_sway(s: Sesion) -> str:
         f"client.urgent {c} {c} #ffffff {c} {c}",
         "output * bg #101010 solid_color",
         "bar {\n    mode invisible\n}",
-        # La ventana de Chromium llega por waypipe (vsock) a este marco.
+        # La ventana de Chrome llega por waypipe (vsock) a este marco.
         "exec " + " ".join(s.orden_waypipe),
         "",
     ])
@@ -234,7 +235,50 @@ def limpiar(s: Sesion) -> None:
         shutil.rmtree(s.ejecucion, ignore_errors=True)
 
 
-def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr) -> int:
+def orden_regla_shell(pid: int, oculto: bool = False) -> str:
+    """Reglas de genesis-shell para el marco del dominio, que se reconoce por
+    el PID del sway anidado que lanza el anfitrión (la VM no lo elige).
+
+    El borde no lo pone genesis-shell sino el marco: dentro, la ventana de la
+    VM va en mosaico y sway le dibuja el borde aunque pida decoraciones propias.
+    Si la ventana de la VM flotara directamente en genesis-shell, le bastaría
+    pedir CSD (xdg-decoration) para quitarse el borde (medido, 2026-12-05).
+    Una regla por orden: por IPC, sway parte la lista de órdenes por las comas.
+    oculto: el marco nace en el scratchpad de genesis-shell (sesión de reserva de
+    genesis-lanzador, ya arrancada y lista para mostrarse al instante)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        raise ErrorSesion(f"PID no válido: {pid!r}")
+    ordenes = ["floating enable", "border none",
+               "resize set width 1280 px height 800 px", "move position center"]
+    if oculto:
+        ordenes.append("move scratchpad")
+    return "; ".join(f"for_window [pid={pid}] {o}" for o in ordenes)
+
+
+def shell_en_marcha(run: Path) -> tuple[Path, str]:
+    """(socket IPC, display Wayland) de genesis-shell, o ErrorSesion."""
+    d = run / "genesis-shell"
+    ipc, wl = d / "ipc.sock", d / "wayland"
+    if not ipc.exists() or not wl.is_file():
+        raise ErrorSesion("genesis-shell no está en marcha (tools/shell/genesis-shell)")
+    nombre = wl.read_text().strip()
+    if not re.fullmatch(r"wayland-[0-9]+", nombre):
+        raise ErrorSesion(f"display de genesis-shell no válido: {nombre!r}")
+    return ipc, nombre
+
+
+def aviso(evento: str, **datos) -> str:
+    """Línea de estado para quien lanza la sesión (genesis-lanzador): JSON de
+    una línea, sin datos de la VM (solo lo que decide el anfitrión)."""
+    return json.dumps({"evento": evento, **datos}, ensure_ascii=False, separators=(",", ":"))
+
+
+def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr, shell: tuple[Path, str] | None = None,
+             estado=None, oculto: bool = False) -> int:
+    def avisar(evento: str, **datos) -> None:
+        if estado is not None:
+            print(aviso(evento, **datos), file=estado, flush=True)
+
     if not s.plantilla.is_file():
         raise ErrorSesion(f"no hay plantilla en {s.plantilla} (tools/dominios/navegador/plantilla.sh)")
     if "WAYLAND_DISPLAY" not in entorno:
@@ -248,10 +292,27 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr) -> int:
     t0 = time.monotonic()
     try:
         subprocess.run(orden_disco(s), check=True)
+        # Marco del dominio: un sway anidado con el borde. Dentro de genesis-shell
+        # flota sobre Windows; si no, es una ventana más del escritorio.
         s.conf_sway.write_text(config_sway(s), encoding="utf-8")
-        marco = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(s.conf_sway)], env=entorno,
+        entorno_marco = dict(entorno)
+        if shell is not None:
+            entorno_marco["WAYLAND_DISPLAY"] = shell[1]
+            entorno_marco.pop("SWAYSOCK", None)
+        # sh espera una línea y hace exec de sway: el PID ya es el del marco, y
+        # la regla de genesis-shell queda puesta antes de que aparezca la ventana.
+        marco = subprocess.Popen(["sh", "-c", 'read _ && exec "$@"', "sh", "sway", "--unsupported-gpu", "-c", str(s.conf_sway)],
+                                 env=entorno_marco, stdin=subprocess.PIPE,
                                  stdout=open(s.ejecucion / "sway.log", "wb"), stderr=subprocess.STDOUT)
         procesos.append(marco)
+        if shell is not None:
+            r = subprocess.run(["swaymsg", "-s", str(shell[0]), orden_regla_shell(marco.pid, oculto)],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                raise ErrorSesion(f"genesis-shell no acepta la regla del marco: {r.stdout.strip()} {r.stderr.strip()}")
+        marco.stdin.write(b"\n")
+        marco.stdin.close()
+        avisar("marco", pid=marco.pid, sesion=s.ident, color=s.color)
         qemu = subprocess.Popen(orden_qemu(s, dns_de_la_red()), stdout=subprocess.DEVNULL, stderr=open(s.ejecucion / "qemu.log", "wb"))
         procesos.append(qemu)
         print(f"genesis-navegador: sesión {s.ident} (CID {s.cid}, puerto {s.puerto})", file=registro)
@@ -276,6 +337,7 @@ def ejecutar(s: Sesion, entorno: dict[str, str], registro=sys.stderr) -> int:
         parar_waypipe(s)
         limpiar(s)
         print(f"genesis-navegador: sesión {s.ident} destruida (disco temporal borrado)", file=registro)
+        avisar("fin", sesion=s.ident)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -283,6 +345,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="enseña lo que haría sin crear nada")
     ap.add_argument("--color", default=COLOR_DEFECTO, help="color del borde (#rrggbb)")
     ap.add_argument("--dir", type=Path, default=Path(os.environ.get("GENESIS_NAVEGADOR_DIR", DIR_DEFECTO)))
+    ap.add_argument("--shell", action="store_true", help="abrir la ventana dentro de genesis-shell, sobre Windows")
+    ap.add_argument("--estado", action="store_true", help="avisos JSON de una línea por la salida estándar")
+    ap.add_argument("--oculto", action="store_true", help="con --shell: el marco nace oculto (reserva de genesis-lanzador)")
     a = ap.parse_args(argv)
     base = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
     try:
@@ -297,7 +362,9 @@ def main(argv: list[str] | None = None) -> int:
             print("# VM:\n" + " ".join(orden_qemu(s, dns)))
             return 0
         signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-        return ejecutar(s, dict(os.environ))
+        shell = shell_en_marcha(base) if a.shell else None
+        return ejecutar(s, dict(os.environ), shell=shell, estado=sys.stdout if a.estado else None,
+                        oculto=a.oculto and shell is not None)
     except ErrorSesion as e:
         print(f"genesis-navegador: {e}", file=sys.stderr)
         return 2

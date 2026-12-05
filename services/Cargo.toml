@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["genesis-common", "genesis-hwmgr", "genesis-core", "genesis-broker"]
+members = ["genesis-common", "genesis-hwmgr", "genesis-core", "genesis-broker", "genesis-lanzador"]
 
 [workspace.package]
 version = "0.1.0"

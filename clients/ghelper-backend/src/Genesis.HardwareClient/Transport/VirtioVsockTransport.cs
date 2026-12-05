@@ -10,9 +10,13 @@ namespace Genesis.HardwareClient.Transport;
 /// <b>Hueco para el transporte de producto</b>: virtio-vsock desde un invitado
 /// Windows en KVM/QEMU con el controlador <c>viosock</c> de virtio-win.
 /// <para>
-/// <b>Estado: sin probar.</b> En este equipo no hay ningún invitado con
-/// <c>viosock</c>; solo la serialización de la dirección tiene prueba unitaria.
-/// Las pruebas de integración usan <see cref="TcpLabTransport"/>.
+/// <b>Estado: probado en la VM de Windows 11 25H2 de Genesis</b> (virtio-win,
+/// 2026-12-05) [MEDIDO]: <c>viosocklib</c> solo admite E/S <b>síncrona</b>.
+/// <c>ConnectAsync</c> da <c>ProtocolNotSupported</c> (no hay ConnectEx) y las
+/// lecturas y escrituras asíncronas de <see cref="NetworkStream"/> dan «operación
+/// no compatible con el tipo de objeto» (no hay E/S solapada). Por eso se conecta
+/// con <see cref="Socket.Connect(EndPoint)"/> y se devuelve un
+/// <see cref="SocketSyncStream"/>.
 /// </para>
 /// </summary>
 /// <remarks>
@@ -78,8 +82,9 @@ public sealed class VirtioVsockTransport : IHwTransport
         var socket = new Socket((AddressFamily)af, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
-            await socket.ConnectAsync(new VsockEndPoint(af, Cid, Port), ct).ConfigureAwait(false);
-            return new NetworkStream(socket, ownsSocket: true);
+            // Síncrono en un hilo aparte: viosock no tiene ConnectEx.
+            await Task.Run(() => socket.Connect(new VsockEndPoint(af, Cid, Port)), ct).ConfigureAwait(false);
+            return new SocketSyncStream(socket);
         }
         catch
         {

@@ -4,7 +4,7 @@
 
 Abre una sesión real de genesis-navegador y comprueba, sin intervención:
 
-1. Que la ventana de Chromium (que corre en la VM) llega al marco del anfitrión
+1. Que la ventana de Google Chrome (que corre en la VM) llega al marco del anfitrión
    con el borde del color del dominio (árbol de sway) y guarda una captura.
 2. Desde dentro de la VM (agente de QEMU): DNS e Internet funcionan; ningún
    puerto de loopback del anfitrión es alcanzable (ni por la puerta de enlace
@@ -122,8 +122,8 @@ def main(argv: list[str] | None = None) -> int:
             resultado(False, "la sesión no ha arrancado (ver genesis-navegador-demo.log)")
             return 1
         sock = sesion / "qga.sock"
-        listo = esperar(lambda: sock.exists() and qga(sock, "pgrep -c chromium", 20)[0] == 0, 150, 3)
-        resultado(bool(listo), "Chromium arranca dentro de la VM")
+        listo = esperar(lambda: sock.exists() and qga(sock, "pgrep -c chrome", 20)[0] == 0, 150, 3)
+        resultado(bool(listo), "Google Chrome arranca dentro de la VM")
         sway = next((h for h in hijos(p.pid) if comando(h)[:1] == ["sway"]), None)
         cliente = esperar(lambda: next((h for h in hijos(sway or -1) for h in [h] + hijos(h)
                                         if comando(h)[:2] == ["waypipe", "--vsock"]), None), 20)
@@ -169,7 +169,7 @@ def _ventana(ipc: Path) -> dict | None:
         return None
 
     def buscar(n):
-        if n.get("app_id") == "chromium":
+        if n.get("app_id") in ("google-chrome", "chromium"):
             return n
         for c in n.get("nodes", []) + n.get("floating_nodes", []):
             x = buscar(c)

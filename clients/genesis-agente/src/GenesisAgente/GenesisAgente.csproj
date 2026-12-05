@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Agente de sesión de Project Genesis en Windows: accesos de Inicio de las
+    aplicaciones aisladas («Chrome (aislado)») y ventanas testigo en la barra
+    de tareas. El anfitrión decide y dibuja; esto solo pide (genesis.sesion/v1).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>GenesisAgente</AssemblyName>
+    <RootNamespace>GenesisAgente</RootNamespace>
+    <Platforms>x64</Platforms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Genesis.SessionClient\Genesis.SessionClient.csproj" />
+    <!-- Transporte virtio-vsock (viosock) ya escrito para G-Helper. -->
+    <ProjectReference Include="..\..\..\ghelper-backend\src\Genesis.HardwareClient\Genesis.HardwareClient.csproj" />
+  </ItemGroup>
+</Project>

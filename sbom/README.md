@@ -14,4 +14,6 @@ Cada compilación que salga del laboratorio debe llevar su inventario de compone
 Normas:
 - Las dependencias de Rust están fijadas en `services/Cargo.lock`. Hoy el workspace solo depende de `serde` y `serde_json`.
 - La CI generará el SBOM y ejecutará `cargo audit` y `cargo deny` cuando el repositorio tenga remoto. Hoy no hay ningún SBOM generado: las herramientas no están instaladas en el equipo y no se instalan sin autorización.
-- Nada de terceros no redistribuible (Windows, controladores de NVIDIA, firmware) entra en ningún artefacto del proyecto.
+- Nada de terceros no redistribuible (Windows, controladores de NVIDIA, firmware, Google Chrome) entra en ningún artefacto del proyecto.
+- Plantilla del navegador aislado (se genera en cada equipo, no se publica): Debian 13 genericcloud (SHA512 de cloud.debian.org), `google-chrome-stable` del repositorio oficial de Google (clave con la huella `EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796` comprobada por `plantilla.sh`), `waypipe` y `qemu-guest-agent` de Debian.
+- Agente de Windows (`clients/genesis-agente/`) y Genesis Red: solo la biblioteca estándar de .NET; las pruebas, xunit.

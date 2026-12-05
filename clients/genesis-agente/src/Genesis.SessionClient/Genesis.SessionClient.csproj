@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cliente de genesis.sesion/v1 (genesis-lanzador en el anfitrión). Sin paquetes NuGet. -->
+  <PropertyGroup>
+    <RootNamespace>Genesis.SessionClient</RootNamespace>
+  </PropertyGroup>
+</Project>

@@ -37,19 +37,33 @@ arrancar_hwmgr() {
     HW=$!
 }
 parar_hwmgr() { [ -n "${HW:-}" ] && kill "$HW" 2>/dev/null; pkill -f '^/usr/local/bin/genesis-hwmgr' 2>/dev/null || true; HW=""; return 0; }
+# Modo nativo (en el propio G14): genesis-hwmgr y genesis-netd ya corren como
+# servicios en esos puertos. Se paran durante la prueba (para lanzar hwmgr con
+# su registro y netd simulado) y se vuelven a arrancar al terminar, pase lo que pase.
+SERVICIOS=()
 limpiar() { trap - ERR; set +e; [ -n "$PID" ] && kill "$PID" 2>/dev/null; sleep 2
-    pkill -f 'process=genesis-windows' 2>/dev/null; parar_hwmgr; [ -n "$NET" ] && kill "$NET" 2>/dev/null; desmontar_raiz; }
+    [ -n "$PID" ] && for _ in $(seq 1 60); do pgrep -f 'process=genesis-windows' >/dev/null || break; sleep 2; done
+    pkill -f 'process=genesis-windows' 2>/dev/null; parar_hwmgr; [ -n "$NET" ] && kill "$NET" 2>/dev/null
+    [ ${#SERVICIOS[@]} -gt 0 ] && systemctl start "${SERVICIOS[@]}" && echo "Servicios del anfitrión de nuevo en marcha: ${SERVICIOS[*]}"
+    desmontar_raiz; }
 trap 'echo "ERROR en la línea $LINENO: $BASH_COMMAND" >&2' ERR
 trap limpiar EXIT
 
 paso "1. genesis-hwmgr (orden del servicio), genesis-netd (simulado) y Windows"
 montar_raiz
+if [ "${GENESIS_NATIVO:-}" = 1 ]; then
+    for s in genesis-hwmgr genesis-netd; do
+        systemctl is-active -q "$s" && SERVICIOS+=("$s")
+    done
+    [ ${#SERVICIOS[@]} -gt 0 ] && systemctl stop "${SERVICIOS[@]}" && echo "Parados durante la prueba: ${SERVICIOS[*]}"
+fi
 install -m 755 "$AQUI/genesis-windows" "$MNT/usr/local/bin/genesis-windows"
 install -m 755 "$AQUI/qga.py" "$MNT/usr/local/bin/genesis-qga"
 install -d -o 1000 -g 1000 "$MNT$R"
 : > "$MNT$R/hwmgr.log"
-# En WSL no hay DMI: los del G14 según el inventario del primer arranque.
-D="$MNT$R/dmi"; mkdir -p "$D"
+# En WSL no hay DMI: los del G14 según el inventario del primer arranque. En
+# el G14 se usan los reales (genesis-windows los lee de /sys).
+D="$MNT$R/dmi"; mkdir -p "$D"; DMI_VM="$R/dmi"; [ "${GENESIS_NATIVO:-}" = 1 ] && DMI_VM=/sys/class/dmi/id
 printf 'American Megatrends International, LLC.' > "$D/bios_vendor"; printf 'GA403WP.312' > "$D/bios_version"
 printf '09/22/2026' > "$D/bios_date"; printf 'ASUSTeK COMPUTER INC.' > "$D/sys_vendor"
 printf 'ROG Zephyrus G14 GA403WP_GA403WP' > "$D/product_name"; printf 'ROG Zephyrus G14' > "$D/product_family"
@@ -66,7 +80,7 @@ MEM=$(( $(awk '/MemAvailable/ {print $2}' /proc/meminfo) / 1024 - 1536 )); [ "$M
 KVMGID=$(stat -c %g /dev/kvm)
 chroot --userspec=1000:1000 --groups="$KVMGID" "$MNT" env HOME=/home/genesis XDG_RUNTIME_DIR=$R GENESIS_SIN_CONF=1 \
     GENESIS_VM_MEM="${MEM}M" GENESIS_VM_CPUS=4 GENESIS_VM_DISPLAY=none GENESIS_VM_AUDIO=none \
-    GENESIS_DMI="$R/dmi" /usr/local/bin/genesis-windows &
+    GENESIS_DMI="$DMI_VM" /usr/local/bin/genesis-windows &
 PID=$!
 Q() { chroot "$MNT" python3 /usr/local/bin/genesis-qga "$R/genesis/qga.sock" "$@"; }
 

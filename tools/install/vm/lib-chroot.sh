@@ -38,13 +38,18 @@ chroot() {
     done
     [ "${1-x}" = "" ] || parada "chroot nativo: la raíz debe ser «\$MNT» vacío."
     shift
+    local pre=()
     if [ -n "$usuario" ]; then
         local g=(--init-groups)
         [ -n "$grupos" ] && g=(--groups "$grupos")
-        setpriv --reuid "${usuario%%:*}" --regid "${usuario##*:}" "${g[@]}" -- "$@"
-    else
-        "$@"
+        pre=(setpriv --reuid "${usuario%%:*}" --regid "${usuario##*:}" "${g[@]}" --)
     fi
+    # Lanzada con «&» (p. ej. genesis-windows), la función corre en un subshell:
+    # «exec» para que $! sea el propio programa y le lleguen las señales (sin
+    # esto, «kill -TERM $!» mataba el subshell y Windows se cortaba de golpe,
+    # 2026-12-05). En el shell principal no se puede hacer exec.
+    if [ "$BASHPID" != "$$" ]; then exec "${pre[@]}" "$@"; fi
+    "${pre[@]}" "$@"
 }
 montar_raiz() {
     [ "$(id -u)" -eq 0 ] || parada "hay que ejecutarlo como root."

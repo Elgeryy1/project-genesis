@@ -22,3 +22,23 @@ Una entrada por bloque de trabajo. Etiquetas: `[MEDIDO]` (en el G14 real), `[SIM
 - `demo.py`: 9 de 9 [MEDIDO] (marco con borde, DNS, HTTPS 200, 6 puertos de loopback del anfitrión inalcanzables, limpieza total).
 - Quedan 3 procesos passt de las pruebas que no se pueden parar sin tocar AppArmor (no escuchan nada útil, sin clientes); desaparecen al reiniciar. Anotado en PENDIENTE.
 - Windows: el cuelgue de la preparación era UAC (Ctrl+Mayús+Intro no elevaba). Arreglo en `invitado.sh`/`setup.ps1`, pendiente de repetir cuando termine el intento actual.
+
+## 2026-12-05 19:55 — Fase 3: Windows abre Chrome aislado desde Inicio
+- `genesis-shell` (sway en modo quiosco) con Windows dentro en el MSI. Cada orden de `exec` va entre comillas porque sway parte las órdenes por las comas. La ventana X11 de sway se reconoce por ser la ventana «wlroots» nueva, ya que no lleva `_NET_WM_PID`.
+- `genesis-lanzador` (Rust) y `GenesisAgente` (C#):
+  - token por arranque en el SMBIOS tipo 11, pasado por fichero;
+  - catálogo en el anfitrión;
+  - accesos de Inicio;
+  - ventanas testigo.
+- Agente instalado en Windows por `actualizar-invitado.sh` (tarea al iniciar sesión, sin administrador).
+- vsock no conectaba. Causa: `viosocklib` solo admite E/S síncrona; desde PowerShell (.NET Framework, síncrono) sí conectaba [MEDIDO]. Corregido con `SocketSyncStream`, que también arregla G-Helper.
+- El propietario, mirando el MSI: «se abre muy lento, no sale para hacerlo grande, minimizar o cerrar, y eso parece Chromium». Corregido:
+  - Google Chrome 158 del repositorio oficial (D-A5);
+  - barra de título real de Windows (D-A6);
+  - sesión de reserva (D-A7).
+- `prueba-e2e.py`: 16 de 16 [MEDIDO]:
+  - Inicio → Intro → Chrome visible en 0,2 s;
+  - es Google Chrome con el borde de 6 px;
+  - hay testigo en Windows;
+  - maximizar 1280 → 3840 px y restaurar;
+  - Alt+F4 cierra en 0,2 s y la VM se borra.

@@ -1,0 +1,17 @@
+[package]
+name = "genesis-lanzador"
+description = "Puente entre el agente de Windows y el anfitrión: lanzar aplicaciones de otros dominios y ventanas testigo (genesis.sesion/v1)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+genesis-common = { path = "../genesis-common" }
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "genesis-lanzador"
+path = "src/bin/genesis-lanzador.rs"

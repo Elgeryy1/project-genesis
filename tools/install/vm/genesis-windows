@@ -99,6 +99,20 @@ CD=()
 VSOCK=()
 [ -w /dev/vhost-vsock ] && VSOCK=(-device vhost-vsock-pci,guest-cid=3)
 
+# ---- Token de sesión de este arranque (genesis.sesion/v1, genesis-lanzador) --------
+# 32 bytes aleatorios en hexadecimal. Windows lo lee del SMBIOS tipo 11; el
+# lanzador, de $RUN/token (0600). Va por fichero (path=) y no en la línea de
+# órdenes, que cualquier usuario del anfitrión puede leer en /proc.
+TOKEN=()
+if ( umask 077
+     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$RUN/token.tmp" &&
+     printf 'genesis-token:%s' "$(cat "$RUN/token.tmp")" > "$RUN/token-smbios" &&
+     mv "$RUN/token.tmp" "$RUN/token" ); then
+    TOKEN=(-smbios "type=11,path=$RUN/token-smbios")
+else
+    log "no se pudo crear el token de sesión: el agente de Windows no se conectará."
+fi
+
 # ---- Gráficos ---------------------------------------------------------------------
 GPU=() ; MODO=virtual
 if [ "$GENESIS_VM_GPU" = rtx ]; then
@@ -128,7 +142,8 @@ if [ "$GENESIS_VM_GPU" = rtx ]; then
     fi
 fi
 [ "$MODO" = virtual ] && GPU=(-device VGA,vgamem_mb=64 -display "$GENESIS_VM_DISPLAY")
-log "modo de gráficos: $MODO; red: $NIC; sonido: ${AUDIO:+pipewire}${AUDIO:-no}; vsock: ${VSOCK:+sí}${VSOCK:-no}"
+si() { [ "$1" -gt 0 ] && echo "$2" || echo no; }
+log "modo de gráficos: $MODO; red: $NIC; sonido: $(si ${#AUDIO[@]} pipewire); vsock: $(si ${#VSOCK[@]} sí); token: $(si ${#TOKEN[@]} sí)"
 
 apagar_windows() {
     log "pidiendo a Windows que se apague..."
@@ -161,7 +176,7 @@ GDK_BACKEND="${GENESIS_VM_GDK_BACKEND:-wayland}" qemu-system-x86_64 -name "Windo
     -chardev socket,path="$RUN/qga.sock",server=on,wait=off,id=qga0 \
     -device virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0 \
     -device virtio-balloon-pci \
-    "${SMBIOS[@]}" "${AUDIO[@]}" "${VSOCK[@]}" "${CD[@]}" "${GPU[@]}" \
+    "${SMBIOS[@]}" "${TOKEN[@]}" "${AUDIO[@]}" "${VSOCK[@]}" "${CD[@]}" "${GPU[@]}" \
     -monitor unix:"$MON",server,nowait -rtc base=localtime \
     >"$LOG" 2>&1 &
 QEMU=$!
@@ -188,5 +203,6 @@ while [ "$RC" -gt 128 ]; do
     kill -0 "$QEMU" 2>/dev/null || break
 done
 pkill -u "$(id -u)" -x looking-glass-client 2>/dev/null || true
+rm -f "$RUN/token" "$RUN/token-smbios"   # el token vale solo para este arranque
 grep -q 'terminating on signal' "$LOG" && [ "$RC" -eq 0 ] && RC=3   # cortado, no apagado por Windows
 exit "$RC"

@@ -84,6 +84,50 @@ class Ordenes(unittest.TestCase):
         self.assertEqual(c.count("exec "), 1)
 
 
+class Shell(unittest.TestCase):
+    def test_regla_por_pid_del_marco(self):
+        r = gn.orden_regla_shell(1234)
+        self.assertTrue(r.startswith("for_window [pid=1234] floating enable; for_window [pid=1234] border none"))
+        self.assertNotIn(",", r)
+        for malo in [0, 1, -5, "1234", None]:
+            with self.assertRaises(gn.ErrorSesion):
+                gn.orden_regla_shell(malo)
+
+    def test_reserva_nace_en_el_scratchpad(self):
+        self.assertNotIn("scratchpad", gn.orden_regla_shell(1234))
+        r = gn.orden_regla_shell(1234, oculto=True)
+        self.assertTrue(r.endswith("for_window [pid=1234] move scratchpad"))
+        self.assertNotIn(",", r)
+
+    def test_shell_en_marcha_valida_el_display(self):
+        run = Path(tempfile.mkdtemp())
+        with self.assertRaises(gn.ErrorSesion):
+            gn.shell_en_marcha(run)
+        d = run / "genesis-shell"
+        d.mkdir()
+        (d / "ipc.sock").write_text("")
+        (d / "wayland").write_text("wayland-3\n")
+        self.assertEqual(gn.shell_en_marcha(run), (d / "ipc.sock", "wayland-3"))
+        (d / "wayland").write_text("../../tmp/x")
+        with self.assertRaises(gn.ErrorSesion):
+            gn.shell_en_marcha(run)
+
+
+class Avisos(unittest.TestCase):
+    def test_aviso_es_json_de_una_linea(self):
+        import json
+        linea = gn.aviso("marco", pid=42, sesion="1-2", color="#e8590c")
+        self.assertNotIn("\n", linea)
+        self.assertEqual(json.loads(linea), {"evento": "marco", "pid": 42, "sesion": "1-2", "color": "#e8590c"})
+
+    def test_sin_plantilla_no_avisa_de_marco(self):
+        tmp = Path(tempfile.mkdtemp())
+        f = io.StringIO()
+        with self.assertRaises(gn.ErrorSesion):
+            gn.ejecutar(sesion(tmp), {"WAYLAND_DISPLAY": "wayland-0"}, registro=io.StringIO(), estado=f)
+        self.assertEqual(f.getvalue(), "")
+
+
 class Limpieza(unittest.TestCase):
     def test_borra_solo_lo_de_la_sesion(self):
         tmp = Path(tempfile.mkdtemp())

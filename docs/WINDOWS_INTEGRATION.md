@@ -203,7 +203,27 @@ Qué ve G-Helper según el perfil:
 
 ## 11. Qué está implementado y qué es diseño
 
-**Nada del lado de Windows está implementado**: no hay código C# en el repositorio. Lo que existe y este diseño reutiliza:
+### 11.1 Implementado y probado en el G14 (2026-12-05, Fase 3) `[MEDIDO]`
+
+`tools/shell/prueba-e2e.py`: 16 de 16 comprobaciones, con Windows 11 25H2 dentro de `genesis-shell` en el monitor externo.
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Agente de sesión | `clients/genesis-agente` (C#, WinForms) | Residente sin ventana propia (tarea al iniciar sesión, sin administrador). Conecta por vsock con el token del SMBIOS, crea los accesos de Inicio del catálogo (`Chrome (aislado).lnk`) y abre las ventanas testigo |
+| Ventana testigo | `GenesisAgente/Testigo.cs` | Ventana normal de Windows con **su barra de título real**: minimizar, maximizar, cerrar, mover, redimensionar y Snap son los de Windows. El anfitrión dibuja el dominio exactamente sobre su área de cliente (`window_moved`) |
+| Protocolo | `api/sesion/genesis.sesion-v1.md` | Tramas `genesis-common` por vsock 47810, token por arranque, catálogo en el anfitrión |
+| Lanzador | `services/genesis-lanzador` | Valida, abre el dominio dentro de `genesis-shell`, traduce coordenadas y mueve, minimiza o cierra el marco. Tiene una **sesión de reserva** ya arrancada: Chrome aparece 0,2 s después de pulsar Intro |
+| Compositor | `tools/shell/genesis-shell` | sway en modo quiosco: Windows a pantalla completa y los dominios flotando encima, con su borde |
+
+Medido: «Chrome (aislado)» aparece en Inicio al conectar el agente. Inicio → «aislado» → Intro abre Google Chrome en 0,2 s, con el borde naranja y el testigo en la barra de tareas. Win+Arriba lo maximiza (1280 → 3840 px en el shell) y Win+Abajo lo restaura. Alt+F4 lo cierra en 0,2 s y su VM se apaga y se borra.
+
+Límites conocidos (`docs/autonomo/PENDIENTE.md`):
+- El marco del dominio siempre queda **por encima** de las ventanas de Windows, aunque otra ventana de Windows pase al frente.
+- Chrome dibuja sus propios botones dentro, además de la barra de Windows.
+
+### 11.2 Lo que ya existía antes
+
+Lo que existía y este diseño reutiliza:
 
 | Pieza | Dónde |
 |---|---|

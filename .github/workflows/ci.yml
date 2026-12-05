@@ -35,6 +35,11 @@ jobs:
         run: cargo build --release -p genesis-hwmgr
         working-directory: services
       - run: dotnet test clients/ghelper-backend
+      - name: Genesis Red y agente de sesión (pruebas y compilación)
+        run: |
+          dotnet test clients/genesis-red/tests/Genesis.NetworkClient.Tests
+          dotnet test clients/genesis-agente/tests/Genesis.SessionClient.Tests
+          dotnet build clients/genesis-agente/src/GenesisAgente -c Release
 
   tools:
     runs-on: ubuntu-latest
@@ -63,5 +68,8 @@ jobs:
           bash -n tools/dominios/navegador/plantilla.sh
           shellcheck tools/dominios/navegador/plantilla.sh
           bash tools/dominios/navegador/plantilla.sh --dry-run > /dev/null
+          shellcheck tools/shell/genesis-shell
+          bash tools/shell/genesis-shell --dry-run > /dev/null
+          python -I -m py_compile tools/shell/prueba-e2e.py
       - name: El esquema de la API es JSON válido
         run: python -I -c "import json;json.load(open('api/hardware/genesis.hw.v1.schema.json',encoding='utf-8'))"

@@ -23,3 +23,33 @@ Cada entrada: qué se decidió, alternativas y por qué. Si contradice `docs/ARC
 - **Petición del propietario (literal en esencia):** que todo esté conectado con Windows, como el sistema de una Xbox, sin que parezca nunca que se cambia de sistema operativo.
 - **Qué implica:** el usuario solo ve su Windows. El navegador aislado y los juegos en el Windows con la RTX aparecen como ventanas/apps de ese Windows (lanzador en Inicio, ventana testigo), con el borde de color como única señal de dominio. Ubuntu es solo el compositor y el gestor; ni GNOME ni sway se ven en el producto.
 - **Consecuencia ahora:** el marco con sway anidado de la Fase 1 y la ventana de QEMU en GNOME son andamios de prueba. La Fase 2 (compositor) y la Fase 3 (agente de Windows) son las que cumplen el principio, y se priorizan sobre extras.
+
+## D-A5 — Google Chrome del repositorio oficial de Google en la plantilla (2026-12-05)
+El propietario vio Chromium y esperaba Chrome. El acceso de Inicio se llama «Chrome (aislado)».
+- Se instala `google-chrome-stable` desde `dl.google.com`, la fuente oficial.
+- La clave de firma se comprueba contra la huella publicada por Google.
+- Chrome no se redistribuye: la plantilla se genera en cada equipo y no entra en el repositorio.
+- Alternativa descartada: llamarlo «Navegador (aislado)» y seguir con Chromium. Contradice lo que pide el propietario.
+
+## D-A6 — La barra de título es la de Windows (2026-12-05)
+Chrome dentro del marco no podía minimizarse ni maximizarse.
+- En vez de inventar controles en el anfitrión, la ventana testigo pasa a ser una ventana normal de Windows con su barra.
+- El anfitrión pone el dominio sobre su área de cliente (`window_moved`).
+- Mover, maximizar, Snap, minimizar y cerrar son los de Windows. Es el principio D-A4: nunca parece que cambias de sistema.
+- El agente solo manda rectángulos. El anfitrión los recorta a la pantalla y aplica un mínimo de 64×64.
+
+## D-A7 — Sesión de reserva (2026-12-05)
+Arrancar la VM al pulsar tardaba demasiado.
+- `genesis-lanzador` mantiene una VM ya arrancada, con Chrome abierto y el marco oculto.
+- Al pulsar la muestra (0,2 s medidos) y prepara la siguiente 20 s después.
+- Coste: 2 GiB de RAM mientras Windows está abierto. Se quita con `--sin-reserva`.
+- Cada sesión sigue siendo desechable: la reserva no se reutiliza después de mostrarse.
+
+## D-A8 — vsock síncrono en Windows (2026-12-05)
+`viosocklib` no admite E/S solapada [MEDIDO].
+- Se conecta con `Socket.Connect` y se lee y escribe con `SocketSyncStream`, que hace llamadas síncronas en hilos del grupo.
+- Vale también para G-Helper, que usa el mismo transporte.
+- El agente solo recurre al TCP de laboratorio si vsock falla, y lo deja anotado en su registro.
+
+## D-A9 — Fases 2 y 3 en la rama fase-3-windows (2026-12-05)
+El compositor (`genesis-shell`, Fase 2) y el agente (Fase 3) se han hecho y probado juntos: el uno sin el otro no se puede probar de extremo a extremo. Van en la rama `fase-3-windows` en vez de en una `fase-2-shell` aparte.

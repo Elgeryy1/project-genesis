@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# =============================================================================
+# genesis-shell — Compositor de Project Genesis (prototipo de la Fase 2).
+#
+# Principio (DECISIONES D-A4): el usuario solo ve Windows, como en una consola.
+# genesis-shell es un sway en modo quiosco que:
+#   - pone la imagen de Windows (genesis-windows) a pantalla completa y sin
+#     bordes: es «el escritorio»;
+#   - recibe las ventanas de los dominios aislados (navegador...) por waypipe y
+#     las dibuja ENCIMA de Windows, flotantes, con el borde de color del dominio.
+#     La ventana se reconoce por el PID de su cliente de waypipe (criterio
+#     [pid=N] de sway), que lanza el anfitrión: la VM no puede hacerse pasar por
+#     otro dominio ni quitarse el borde;
+#   - no tiene barra, menús ni fondo propios: nada que recuerde a Linux.
+#
+# Dónde se ve:
+#   genesis-shell                  dentro del escritorio actual (ventana)
+#   genesis-shell --salida HDMI-1  a pantalla completa en ese monitor (por
+#                                  XWayland + wmctrl, como genesis-ver-windows)
+#   genesis-shell --sin-windows    sin la VM de Windows (pruebas de dominios)
+#   genesis-shell --dry-run        enseña la configuración y no arranca nada
+#   (en una consola sin escritorio, sway usa la pantalla directamente)
+#
+# Los dominios los abre genesis-lanzador cuando Windows los pide (acceso de
+# Inicio «Chrome (aislado)»); a mano: genesis-navegador --shell.
+# Estado en $XDG_RUNTIME_DIR/genesis-shell/ (ipc.sock, wayland, sway.log).
+# =============================================================================
+set -Eeuo pipefail
+SALIDA=""; SIN_WINDOWS=""; SECO=""
+while [ $# -gt 0 ]; do
+    case $1 in
+        --salida) SALIDA=${2:?falta el conector (p. ej. HDMI-1)}; shift ;;
+        --sin-windows) SIN_WINDOWS=1 ;;
+        --dry-run) SECO=1 ;;
+        -h|--help) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "genesis-shell: opción desconocida: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+D="$RUN/genesis-shell"
+COLOR=${GENESIS_SHELL_COLOR:-#e8590c}
+[[ $COLOR =~ ^#[0-9a-fA-F]{6}$ ]] || { echo "genesis-shell: color no válido: $COLOR" >&2; exit 2; }
+
+config() {
+    cat <<EOF
+# Generado por genesis-shell. No editar: se reescribe en cada arranque.
+default_border none
+default_floating_border pixel 6
+hide_edge_borders none
+focus_follows_mouse no
+focus_on_window_activation focus
+# Borde de los dominios (de momento uno: el color del dominio desechable).
+client.focused          $COLOR $COLOR #ffffff $COLOR $COLOR
+client.focused_inactive $COLOR $COLOR #ffffff $COLOR $COLOR
+client.unfocused        $COLOR $COLOR #ffffff $COLOR $COLOR
+client.urgent           $COLOR $COLOR #ffffff $COLOR $COLOR
+output * bg #000000 solid_color
+bar {
+    mode invisible
+}
+input type:keyboard {
+    xkb_layout ${GENESIS_SHELL_TECLADO:-es}
+}
+# Windows: el escritorio. Sin borde y ocupando toda la salida.
+for_window [app_id="^qemu"] border none
+for_window [title="^QEMU \\(Windows\\)"] border none
+# Cualquier otra ventana sin dominio asignado (no debería haber): flotante y
+# con borde, para que nunca pase por parte de Windows.
+for_window [app_id="."] floating enable
+for_window [app_id="^qemu"] floating disable
+# Nombre del display Wayland para que los dominios sepan dónde conectarse.
+exec sh -c 'printf %s "\$WAYLAND_DISPLAY" > "$D/wayland.tmp" && mv "$D/wayland.tmp" "$D/wayland"'
+EOF
+    if [ -z "$SIN_WINDOWS" ]; then
+        # Entre comillas: sway parte las órdenes por las comas.
+        printf '%s\n' "exec 'env GENESIS_VM_GDK_BACKEND=wayland GENESIS_VM_DISPLAY=gtk,zoom-to-fit=on,show-menubar=off,window-close=off GENESIS_LOG_DIR=$HOME/.local/state/genesis /usr/local/bin/genesis-windows'"
+        # genesis-lanzador: atiende al agente de Windows (genesis.sesion/v1 por
+        # vsock) y abre los dominios dentro de este mismo shell.
+        printf '%s\n' "exec /usr/local/bin/genesis-lanzador --shell-ipc $D/ipc.sock 2>> $HOME/.local/state/genesis/lanzador.log"
+    fi
+}
+
+if [ -n "$SECO" ]; then config; exit 0; fi
+if [ -e "$D/ipc.sock" ] && swaymsg -s "$D/ipc.sock" -t get_version >/dev/null 2>&1; then
+    echo "genesis-shell ya está en marcha ($D)." >&2; exit 1
+fi
+rm -rf "$D"; mkdir -p "$HOME/.local/state/genesis"; mkdir -m 700 "$D"
+config > "$D/sway.conf"
+export SWAYSOCK="$D/ipc.sock"
+ARGS=(--unsupported-gpu -c "$D/sway.conf")
+if [ -n "$SALIDA" ]; then
+    # Monitor concreto: sway con el backend X11 (una ventana de XWayland) que
+    # se lleva a ese monitor y se pone a pantalla completa.
+    if ! command -v xrandr >/dev/null || ! command -v wmctrl >/dev/null; then echo "faltan xrandr y wmctrl" >&2; exit 2; fi
+    G=$(DISPLAY=${DISPLAY:-:0} xrandr --listmonitors | awk -v s="$SALIDA" '$NF==s {print $3}')
+    [[ $G =~ ^([0-9]+)/[0-9]+x([0-9]+)/[0-9]+\+([0-9]+)\+([0-9]+)$ ]] || { echo "no encuentro el monitor $SALIDA (xrandr --listmonitors)" >&2; exit 2; }
+    X=${BASH_REMATCH[3]}; Y=${BASH_REMATCH[4]}
+    # La ventana de sway (X11) no lleva _NET_WM_PID: se reconoce por ser la
+    # ventana «wlroots» nueva.
+    ANTES=$(DISPLAY=${DISPLAY:-:0} wmctrl -l 2>/dev/null | awk '{print $1}')
+    env -u WAYLAND_DISPLAY WLR_BACKENDS=x11 WLR_X11_OUTPUTS=1 DISPLAY="${DISPLAY:-:0}" \
+        setsid sway "${ARGS[@]}" > "$D/sway.log" 2>&1 < /dev/null &
+    PID=$!
+    for _ in $(seq 1 50); do
+        W=$(DISPLAY=${DISPLAY:-:0} wmctrl -l 2>/dev/null | awk -v a="$ANTES" 'BEGIN {n = split(a, v, "\n"); for (i = 1; i <= n; i++) visto[v[i]] = 1}
+            !($1 in visto) && / wlroots - / {print $1; exit}')
+        [ -n "$W" ] && break; sleep 0.2
+    done
+    [ -n "${W:-}" ] || { echo "genesis-shell: no aparece la ventana (ver $D/sway.log)" >&2; exit 1; }
+    DISPLAY=${DISPLAY:-:0} wmctrl -i -r "$W" -e "0,$((X + 40)),$((Y + 40)),-1,-1"
+    DISPLAY=${DISPLAY:-:0} wmctrl -i -r "$W" -b add,fullscreen
+    echo "genesis-shell en $SALIDA (PID $PID)."
+    exit 0
+fi
+exec sway "${ARGS[@]}" > "$D/sway.log" 2>&1

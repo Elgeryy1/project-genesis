@@ -4,6 +4,21 @@ Formato basado en «Keep a Changelog». Versionado semántico cuando haya versio
 
 ## [Sin publicar]
 
+### Añadido (2026-12-05, Fases 2 y 3: dominios dentro de Windows)
+- `tools/shell/genesis-shell`: compositor de Genesis (sway en modo quiosco). Pone Windows a pantalla completa y los dominios flotando encima con su borde; con `--salida HDMI-1` va en un monitor concreto.
+- `services/genesis-lanzador`: protocolo `genesis.sesion/v1` (`api/sesion/genesis.sesion-v1.md`) por vsock, con token por arranque en el SMBIOS, catálogo en el anfitrión, límites y sesión de reserva (abre en 0,2 s).
+- `clients/genesis-agente`: agente de Windows. Crea el acceso «Chrome (aislado)» en Inicio y abre ventanas testigo con la barra de título real de Windows.
+- `tools/shell/prueba-e2e.py`: prueba de extremo a extremo con teclas reales en Windows. Resultado en el G14: 16 de 16.
+- `genesis-windows`: token de sesión por arranque (SMBIOS tipo 11 por fichero, 0600).
+- `actualizar-invitado.sh`: instala el agente; con «-» se deja una pieza como está.
+
+### Cambiado (2026-12-05)
+- Navegador aislado: Google Chrome del repositorio oficial de Google (clave con la huella comprobada) en lugar de Chromium.
+
+### Corregido (2026-12-05)
+- `VirtioVsockTransport` (G-Helper y agente): `viosocklib` no admite E/S asíncrona. Ahora conecta en síncrono y devuelve `SocketSyncStream`.
+- `genesis-navegador`: la regla del shell se pone antes de que aparezca el marco (antes había una carrera).
+
 ### Añadido (2026-12-05, entorno completo en el Ubuntu del disco interno)
 - Modo nativo (`GENESIS_NATIVO=1`) en `tools/install/vm/lib-chroot.sh`: los scripts de la VM se ejecutan en el propio G14, sin WSL ni chroot.
 - `tools/install/vm/escritorio.sh`: Windows de Genesis en una ventana del escritorio de Ubuntu (lanzador «Windows (Genesis)», 12 GB y 12 hilos), sin tocar el inicio de sesión ni la tapa.

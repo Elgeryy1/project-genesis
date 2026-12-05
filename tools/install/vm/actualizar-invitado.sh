@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # =============================================================================
-# actualizar-invitado.sh — Actualiza G-Helper de Genesis e instala Genesis Red
-# dentro del Windows de la VM (Project Genesis), por el agente de QEMU.
+# actualizar-invitado.sh — Actualiza G-Helper de Genesis, Genesis Red y el
+# agente de sesión dentro del Windows de la VM (Project Genesis), por el agente
+# de QEMU.
 #
 # Hace un CD virtual con invitado/actualizar.ps1 y los ejecutables, arranca
 # Windows sin pantalla con ese CD, ejecuta actualizar.ps1 por el agente (como
 # SYSTEM) y apaga Windows limpiamente.
 #
 # Uso (root, en WSL, con el SSD conectado):
-#   bash actualizar-invitado.sh GHELPER_EXE GENESISRED_EXE REGISTRO
+#   bash actualizar-invitado.sh GHELPER_EXE GENESISRED_EXE REGISTRO [AGENTE_EXE]
+# «-» en lugar de un ejecutable lo deja como está en Windows.
 # =============================================================================
 set -Eeuo pipefail
 export LC_ALL=C.UTF-8
 AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$AQUI/lib-chroot.sh"
-GH=${1:?falta GHelper.exe}; RED=${2:?falta GenesisRed.exe}; LOG=${3:?falta el registro}
+GH=${1:?falta GHelper.exe o -}; RED=${2:?falta GenesisRed.exe o -}; LOG=${3:?falta el registro}; AG=${4:--}
 exec > >(tee -a "$LOG") 2>&1
 T=$(mktemp -d); R=/run/genesis-actualizar; PID=""
 limpiar() { trap - ERR; set +e; if [ -n "$PID" ]; then kill -TERM "$PID"; wait "$PID"; fi
@@ -28,7 +30,9 @@ command -v xorriso >/dev/null || apt-get install -y -qq xorriso >/dev/null
 montar_raiz
 pgrep -f 'process=genesis-windows' >/dev/null && parada "la VM está en marcha."
 mkdir -p "$T/cd"
-cp "$GH" "$T/cd/GHelper.exe"; cp "$RED" "$T/cd/GenesisRed.exe"
+[ "$GH" = - ] || cp "$GH" "$T/cd/GHelper.exe"
+[ "$RED" = - ] || cp "$RED" "$T/cd/GenesisRed.exe"
+[ "$AG" = - ] || cp "$AG" "$T/cd/GenesisAgente.exe"
 printf '\xef\xbb\xbf' > "$T/cd/actualizar.ps1"; sed 's/\r$//; s/$/\r/' "$AQUI/invitado/actualizar.ps1" >> "$T/cd/actualizar.ps1"
 xorriso -as mkisofs -quiet -V GENESIS -J -joliet-long -r -o "$T/genesis.iso" "$T/cd"
 install -d -o 1000 -g 1000 "$MNT$R"; touch "$MNT$R/genesis.iso"; mount --bind -o ro "$T/genesis.iso" "$MNT$R/genesis.iso"
@@ -53,10 +57,10 @@ echo "CD en $L"
 Q ps "powershell -NoProfile -ExecutionPolicy Bypass -File $L\\actualizar.ps1" || true
 Q ps 'Get-Content C:\Genesis\actualizar.log -Tail 20' || true
 sleep 20
-Q ps 'Get-Process GHelper,GenesisRed -ErrorAction SilentlyContinue | Format-Table Name,Id,SessionId,Responding -AutoSize | Out-String' || true
+Q ps 'Get-Process GHelper,GenesisRed,GenesisAgente -ErrorAction SilentlyContinue | Format-Table Name,Id,SessionId,Responding -AutoSize | Out-String' || true
 Q ps 'Test-Path C:\Genesis\actualizar-hecho.txt' | grep -q True || parada "actualizar.ps1 no terminó."
 
 paso "4. Apagar Windows"
 kill -TERM "$PID"; wait "$PID" && RC=0 || RC=$?; PID=""
 [ "$RC" -eq 0 ] || parada "Windows no se apagó bien (código $RC)."
-echo "TERMINADO: G-Helper de Genesis actualizado y Genesis Red instalado."
+echo "TERMINADO: piezas de Genesis actualizadas en Windows."

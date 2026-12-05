@@ -6,8 +6,12 @@
 #
 #   1. G-Helper de Genesis: sustituye el ejecutable (para la tarea y la vuelve
 #      a lanzar en la sesión del usuario).
-#   2. Genesis Red (nuevo): el Wi-Fi del portátil desde Windows; icono en la
-#      bandeja al iniciar sesión, sin permisos de administrador.
+#   2. Genesis Red: el Wi-Fi del portátil desde Windows; icono en la bandeja
+#      al iniciar sesión, sin permisos de administrador.
+#   3. Agente de sesión (GenesisAgente): accesos de Inicio de las aplicaciones
+#      aisladas («Chrome (aislado)») y ventanas testigo; sin administrador.
+#
+# Cada pieza solo se instala si su ejecutable viene en el CD.
 #
 # Registro: C:\Genesis\actualizar.log
 # =============================================================================
@@ -25,25 +29,21 @@ function Tarea($nombre, $exe, $nivel) {
     Register-ScheduledTask -TaskName $nombre -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null
 }
 
-Write-Host "==== 1. G-Helper de Genesis  [$(Get-Date -Format s)]"
-$gh = 'C:\Program Files\Genesis\GHelper'
-New-Item -ItemType Directory -Force $gh | Out-Null
-Get-Process GHelper -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep 2
-Copy-Item "$S\GHelper.exe" "$gh\GHelper.exe" -Force
-Tarea 'GHelper' "$gh\GHelper.exe" Highest
-Write-Host "GHelper.exe: $((Get-Item "$gh\GHelper.exe").LastWriteTime)"
+function Pieza($n, $nombre, $carpeta, $nivel) {
+    if (-not (Test-Path "$S\$nombre.exe")) { Write-Host "==== $n. ${nombre}: no viene en el CD, se deja como está"; return }
+    Write-Host "==== $n. $nombre  [$(Get-Date -Format s)]"
+    $d = "C:\Program Files\Genesis\$carpeta"
+    New-Item -ItemType Directory -Force $d | Out-Null
+    Get-Process $nombre -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    Copy-Item "$S\$nombre.exe" "$d\$nombre.exe" -Force
+    Tarea $nombre "$d\$nombre.exe" $nivel
+    Write-Host "${nombre}.exe: $((Get-Item "$d\$nombre.exe").LastWriteTime), tarea al iniciar sesión ($nivel)"
+    Start-ScheduledTask -TaskName $nombre
+}
 
-Write-Host "==== 2. Genesis Red  [$(Get-Date -Format s)]"
-$red = 'C:\Program Files\Genesis\GenesisRed'
-New-Item -ItemType Directory -Force $red | Out-Null
-Get-Process GenesisRed -ErrorAction SilentlyContinue | Stop-Process -Force
-Copy-Item "$S\GenesisRed.exe" "$red\GenesisRed.exe" -Force
-Tarea 'GenesisRed' "$red\GenesisRed.exe" Limited
-Write-Host "GenesisRed.exe instalado y programado al iniciar sesión."
-
-Write-Host "==== 3. Arrancar en la sesión del usuario  [$(Get-Date -Format s)]"
-Start-ScheduledTask -TaskName GHelper
-Start-ScheduledTask -TaskName GenesisRed
+Pieza 1 'GHelper' 'GHelper' Highest
+Pieza 2 'GenesisRed' 'GenesisRed' Limited
+Pieza 3 'GenesisAgente' 'Agente' Limited
 "Project Genesis: actualización terminada $(Get-Date -Format s)" | Set-Content 'C:\Genesis\actualizar-hecho.txt'
 Stop-Transcript | Out-Null

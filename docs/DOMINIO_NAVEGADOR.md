@@ -1,4 +1,4 @@
-# DOMINIO_NAVEGADOR — Chromium aislado (Fase 1, prototipo)
+# DOMINIO_NAVEGADOR — Google Chrome aislado (Fase 1, prototipo)
 
 Primera rebanada vertical de la idea de `WINDOWS_INTEGRATION.md` §4: una aplicación que corre en otra VM y se ve en la pantalla que compone el anfitrión, con un borde de color que pone el anfitrión y que la VM no puede falsificar. No contiene estados de requisito (ver `PROJECT_STATUS.md`).
 
@@ -9,23 +9,23 @@ Primera rebanada vertical de la idea de `WINDOWS_INTEGRATION.md` §4: una aplica
  ┌────────────────────────────────────────────────┐
  │  ┌══ marco del dominio (sway anidado) ═══════┐ │
  │  ║ ┌──────────────────────────────────────┐  ║ │ ← borde naranja: lo dibuja
- │  ║ │ Chromium (dentro de la VM)           │  ║ │   el anfitrión
+ │  ║ │ Google Chrome (dentro de la VM)           │  ║ │   el anfitrión
  │  ║ └──────────────────────────────────────┘  ║ │
  │  └═══════════════════════════════════════════┘ │
  └────────────────────────────────────────────────┘
         ▲ waypipe por vsock (puerto de la sesión)
  ┌──────┴───────────────────────────┐
  │ VM desechable: Debian 13         │  disco = capa temporal sobre la plantilla
- │ waypipe server -- chromium       │  red   = passt (lanzado por QEMU), --no-map-gw
+ │ waypipe server -- google-chrome │  red   = passt (lanzado por QEMU), --no-map-gw
  └──────────────────────────────────┘
 ```
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
-| `tools/dominios/navegador/plantilla.sh` | Anfitrión, una vez | Imagen oficial de Debian 13 genericcloud (SHA512 comprobado) + cloud-init (`user-data.yaml`): Chromium, waypipe, agente de QEMU; queda de solo lectura |
+| `tools/dominios/navegador/plantilla.sh` | Anfitrión, una vez | Imagen oficial de Debian 13 genericcloud (SHA512 comprobado) + cloud-init (`user-data.yaml`): Google Chrome, waypipe, agente de QEMU; queda de solo lectura |
 | `tools/dominios/navegador/genesis_navegador.py` (`genesis-navegador`) | Anfitrión, por sesión | Disco temporal, marco sway con el color, QEMU sin pantalla con red passt; al cerrar, destruye la sesión |
 | `tools/dominios/navegador/demo.py` | Anfitrión | Demostración y prueba de punta a punta: abre una sesión, comprueba marco, red y aislamiento, la cierra y comprueba la limpieza |
-| `genesis-navegador.service` | VM | Lee el puerto de fw_cfg, abre Chromium con waypipe hacia el CID 2 (anfitrión), apaga la VM al cerrarse Chromium |
+| `genesis-navegador.service` | VM | Lee el puerto de fw_cfg, abre Google Chrome con waypipe hacia el CID 2 (anfitrión), apaga la VM al cerrarse Chrome |
 
 ## 2. Decisiones de seguridad
 
@@ -39,7 +39,7 @@ Primera rebanada vertical de la idea de `WINDOWS_INTEGRATION.md` §4: una aplica
 
 ## 3. Límites conocidos del prototipo
 
-- **Todavía no se ve dentro de Windows.** El principio del producto es que todo parezca Windows, como en una consola (DECISIONES D-A4): Chromium tiene que abrirse desde Inicio de Windows y verse como una ventana de Windows con el borde. Eso es la Fase 3 (agente de Windows con ventana testigo); hoy el marco se ve en GNOME.
+- ~~Todavía no se ve dentro de Windows.~~ Hecho en la Fase 3: se abre desde Inicio de Windows (§6).
 - **El marco es un sway anidado**, una ventana más del escritorio de GNOME. En la Fase 2 el marco lo dibuja `genesis-shell`, que compone la imagen de Windows y las ventanas de los dominios.
 - **La VM puede llegar a la red local** (passt no filtra destinos). Pendiente: espacio de nombres de red propio con nftables, sin tocar el cortafuegos del anfitrión.
 - **Portapapeles.** waypipe reenvía el protocolo completo, también `wl_data_device`; el portapapeles queda dentro del sway anidado. Hay que comprobar que no llega al de GNOME.
@@ -52,7 +52,7 @@ Prueba de punta a punta con `demo.py` en el G14 (Ubuntu 26.04, GNOME, QEMU 10.2.
 
 | Comprobación | Resultado |
 |---|---|
-| Chromium arranca dentro de la VM | [MEDIDO] OK |
+| Chromium arranca dentro de la VM (Fase 1; desde la Fase 3 es Google Chrome) | [MEDIDO] OK |
 | La ventana llega al marco con borde de 6 px del color del dominio (árbol de sway) | [MEDIDO] OK |
 | DNS e Internet (HTTPS 200) desde la VM | [MEDIDO] OK |
 | Puertos de loopback del anfitrión (6) inalcanzables por la puerta de enlace y por 10.0.2.2 | [MEDIDO] OK |
@@ -69,3 +69,15 @@ tools/dominios/navegador/genesis-navegador --dry-run
 tools/dominios/navegador/demo.py                 # prueba de punta a punta (sesión real)
 python3 -I -m unittest discover -s tools/dominios/navegador/tests
 ```
+
+## 6. Dentro de Windows (Fase 3, 2026-12-05)
+
+- **Google Chrome**, no Chromium.
+  - Sale del repositorio oficial de Google. `plantilla.sh` descarga la clave de firma de `dl.google.com` y comprueba la huella publicada (`EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B D38B 4796`) antes de usarla.
+  - La plantilla no se publica: se genera en cada equipo.
+  - Para tener las actualizaciones de seguridad de Chrome hay que rehacer la plantilla (`plantilla.sh --rehacer`).
+- `genesis-navegador --shell [--oculto]`:
+  - El marco flota sobre Windows dentro de `genesis-shell`.
+  - El marco se arranca en dos pasos (`sh -c 'read; exec sway'`). Así su PID ya existe y la regla de `genesis-shell` queda puesta antes de que aparezca la ventana.
+  - `--oculto` lo deja en el scratchpad: es la sesión de reserva de `genesis-lanzador`.
+- Lo abre `genesis-lanzador` cuando Windows lo pide desde Inicio. Ver `docs/WINDOWS_INTEGRATION.md` §11.1.
