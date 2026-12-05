@@ -10,6 +10,7 @@
 <p align="center"><strong>Windows 11 on the outside, isolated virtual machines underneath: a compartmentalized personal computer that is still a gaming laptop.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/Elgeryy1/project-genesis/actions/workflows/ci.yml"><img src="https://github.com/Elgeryy1/project-genesis/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
   <a href="docs/PROJECT_STATUS.md"><img src="https://img.shields.io/badge/status-research%20%2F%20prototype-orange" alt="Status: research / prototype"></a>
 </p>
