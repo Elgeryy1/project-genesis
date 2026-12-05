@@ -79,12 +79,12 @@ es_entero() { [[ $1 =~ ^[0-9]{1,9}$ ]]; }
 
 while [ $# -gt 0 ]; do
     case $1 in
-        -d) [ $# -ge 2 ] && es_entero "$2" || { echo "-d necesita un número de segundos" >&2; exit 2; }
+        -d) if ! { [ $# -ge 2 ] && es_entero "$2"; }; then echo "-d necesita un número de segundos" >&2; exit 2; fi
             DURACION=$((10#$2)); shift 2 ;;
-        -i) [ $# -ge 2 ] && es_entero "$2" && [ $((10#$2)) -ge 1 ] || { echo "-i necesita un número de segundos ≥ 1" >&2; exit 2; }
+        -i) if ! { [ $# -ge 2 ] && es_entero "$2" && [ $((10#$2)) -ge 1 ]; }; then echo "-i necesita un número de segundos ≥ 1" >&2; exit 2; fi
             INTERVALO=$((10#$2)); shift 2 ;;
         -n) UNA=1; shift ;;
-        -e) [ $# -ge 2 ] && [[ $2 =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "-e necesita una etiqueta de letras, números, . _ o - (máx. 64)" >&2; exit 2; }
+        -e) if ! { [ $# -ge 2 ] && [[ $2 =~ ^[A-Za-z0-9._-]{1,64}$ ]]; }; then echo "-e necesita una etiqueta de letras, números, . _ o - (máx. 64)" >&2; exit 2; fi
             ETIQUETA=$2; shift 2 ;;
         -o) [ $# -ge 2 ] || { echo "-o necesita una carpeta" >&2; exit 2; }
             OUT=$2; shift 2 ;;
@@ -214,7 +214,7 @@ meminfo() {
     MEM_TOTAL=""; MEM_DISP=""
     local k v resto
     [ -r "$PROC/meminfo" ] || return
-    while read -r k v resto; do
+    while read -r k v _; do
         case $k in
             MemTotal:) MEM_TOTAL=$v ;;
             MemAvailable:) MEM_DISP=$v ;;

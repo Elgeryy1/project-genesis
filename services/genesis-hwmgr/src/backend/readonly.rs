@@ -87,7 +87,10 @@ mod tests {
     #[test]
     fn lee_del_backend_interno() {
         let ro = ReadOnlyBackend::new(SimBackend::default());
-        assert_eq!(ro.firmware_mode().unwrap(), ro.inner().firmware_mode().unwrap());
+        assert_eq!(
+            ro.firmware_mode().unwrap(),
+            ro.inner().firmware_mode().unwrap()
+        );
         assert!(ro.battery().is_ok());
         assert!(ro.fans().is_ok());
         assert!(ro.mux().is_ok());
