@@ -81,3 +81,10 @@ python3 -I -m unittest discover -s tools/dominios/navegador/tests
   - El marco se arranca en dos pasos (`sh -c 'read; exec sway'`). Así su PID ya existe y la regla de `genesis-shell` queda puesta antes de que aparezca la ventana.
   - `--oculto` lo deja en el scratchpad: es la sesión de reserva de `genesis-lanzador`.
 - Lo abre `genesis-lanzador` cuando Windows lo pide desde Inicio. Ver `docs/WINDOWS_INTEGRATION.md` §11.1.
+
+## 7. Descargas en cuarentena (Fase 4, 2026-12-05)
+
+- Lo que se descarga en Chrome aislado se copia, por el agente de QEMU, a `~/.local/share/genesis/cuarentena/<sesión>/`. La carpeta es 0700 y los ficheros 0600, con un manifiesto SHA-256. **No pasa a Windows.**
+- La VM se trata como hostil: tamaños y nombres limitados y saneados, sin carpetas compartidas. Detalle en `CANAL_SEGURO.md` §3.
+- `[MEDIDO]` `prueba-e2e.py --descarga`: 17 de 17. GNU hello 2.12 llega a la cuarentena en 3,0 s con el SHA-256 correcto.
+- `genesis-navegador --sin-descargas` desactiva la recogida y `--cuarentena DIR` cambia la carpeta.

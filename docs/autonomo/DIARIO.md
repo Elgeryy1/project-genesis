@@ -42,3 +42,13 @@ Una entrada por bloque de trabajo. Etiquetas: `[MEDIDO]` (en el G14 real), `[SIM
   - hay testigo en Windows;
   - maximizar 1280 → 3840 px y restaurar;
   - Alt+F4 cierra en 0,2 s y la VM se borra.
+
+## 2026-12-05 20:27 — Fase 4: canal seguro y cuarentena de descargas
+- `docs/CANAL_SEGURO.md`: qué cruza entre dominios, por qué canal y con qué autenticación. `api/sesion/genesis.sesion-v1.md`: esquema versionado.
+- Cuarentena de descargas en `genesis-navegador`:
+  - revisa `~/Downloads` de la VM cada 2 s por el agente de QEMU, tratando la VM como hostil;
+  - copia a `~/.local/share/genesis/cuarentena/<sesión>/` (0700, ficheros 0600);
+  - nombres saneados, límites de tamaño y manifiesto con SHA-256.
+- Fallo encontrado con la prueba real: el agente de QEMU atiende a un único cliente. `AgenteVM.cerrar()` cerraba el socket pero no el fichero de `makefile()`, así que la conexión seguía abierta y la cuarentena no podía entrar. Corregido, con una prueba que lo detecta.
+- `prueba-e2e.py --descarga`: 17 de 17 [MEDIDO]. Chrome descarga GNU hello 2.12 (1 MB) y el fichero llega a la cuarentena en 3 s, 0600, con su SHA-256 en el manifiesto.
+- Pruebas: Python 25 (incluido un fuzz de 20 000 listados y nombres hostiles), Rust 100, .NET (agente 14, HardwareClient 123 + 4 de `SocketSyncStream`).

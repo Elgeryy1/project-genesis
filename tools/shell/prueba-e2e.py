@@ -13,7 +13,9 @@ Con genesis-shell ya en marcha (Windows dentro y genesis-lanzador escuchando):
      testigo en Windows;
   5. maximiza y restaura con Win+Arriba/Abajo (la barra de título de Windows) y
      comprueba que Chrome sigue a la ventana;
-  6. lo cierra desde Windows (Alt+F4) y comprueba que su VM desaparece.
+  6. con --descarga, baja un fichero real en ese Chrome y comprueba que llega a
+     la cuarentena del anfitrión (0600, SHA-256 en el manifiesto);
+  7. lo cierra desde Windows (Alt+F4) y comprueba que su VM desaparece.
 
 Imprime una línea por comprobación y sale con 0 si todas pasan. No cambia nada
 fuera de la sesión: lo que abre lo cierra.
@@ -23,6 +25,7 @@ Uso: prueba-e2e.py [--captura FICHERO.png]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -35,6 +38,8 @@ RUN = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 SHELL = RUN / "genesis-shell"
 VM = RUN / "genesis"
 QGA = "/usr/local/bin/genesis-qga"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dominios" / "navegador"))
+import genesis_navegador as gn  # noqa: E402  (cliente del agente de QEMU de la VM)
 resultados: list[tuple[str, bool, str]] = []
 
 
@@ -122,6 +127,7 @@ def esperar(f, segundos: float, paso: float = 2):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captura", type=Path)
+    ap.add_argument("--descarga", action="store_true", help="descargar un fichero real (GNU hello, 1 MB) y comprobar la cuarentena")
     a = ap.parse_args()
 
     if not comprobar("genesis-shell en marcha", (SHELL / "ipc.sock").exists()):
@@ -171,6 +177,45 @@ def main() -> int:
     if a.captura:
         captura(a.captura)
 
+    # Descarga real en Chrome (orden al Chrome ya abierto, como pasa al pulsar
+    # un enlace) → cuarentena del anfitrión.
+    nav = padre(m["pid"])
+    if a.descarga:
+        qsock = next(iter(RUN.glob(f"genesis-navegador-{nav}-*/qga.sock")), None)
+        url = "https://ftp.gnu.org/gnu/hello/hello-2.12.tar.gz"
+        if qsock is not None:
+            # El agente atiende a un cliente a la vez (la cuarentena entra y sale cada 2 s).
+            for _ in range(10):
+                try:
+                    vm = gn.AgenteVM(qsock, espera=5)
+                except (gn.ErrorSesion, OSError) as e:
+                    print(f"      agente ocupado: {e!r}", flush=True)
+                    time.sleep(1)
+                    continue
+                r = vm.llamar("guest-exec", path="/usr/sbin/runuser", arg=["-u", "navegador", "--", "env",
+                              "XDG_RUNTIME_DIR=/run/navegador", "google-chrome-stable", url],
+                              **{"capture-output": True})
+                st = {}
+                for _ in range(40):  # «Opening in existing browser session» y sale
+                    st = vm.llamar("guest-exec-status", pid=r["pid"])
+                    if st.get("exited"):
+                        break
+                    time.sleep(0.5)
+                vm.cerrar()
+                print(f"      Chrome recibió la URL (código {st.get('exitcode')})", flush=True)
+                break
+        raiz = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "genesis/cuarentena"
+        t0 = time.monotonic()
+        fichero = esperar(lambda: next(iter(raiz.glob(f"{nav}-*/hello-2.12.tar.gz")), None), 180, 0.5)
+        print(f"      en la cuarentena a los {time.monotonic() - t0:.1f} s", flush=True)
+        ok = False
+        if fichero:
+            man = [json.loads(l) for l in (fichero.parent / "manifiesto.jsonl").read_text().splitlines()]
+            e = next((x for x in man if x.get("fichero") == fichero.name), {})
+            ok = (oct(fichero.stat().st_mode & 0o777) == "0o600"
+                  and e.get("sha256") == hashlib.sha256(fichero.read_bytes()).hexdigest())
+        comprobar("descarga de Chrome en la cuarentena (0600, SHA-256 en el manifiesto)", ok, str(fichero or "no llegó"))
+
     # Barra de título de Windows: maximizar (Win+Arriba) y restaurar (Win+Abajo).
     q = next(n for n in arbol() if n.get("app_id") == "qemu")["rect"]
     ancho = lambda: next((n["rect"]["width"] for n in marcos() if n["pid"] == m["pid"]), 0)
@@ -185,7 +230,7 @@ def main() -> int:
     comprobar("restaurar en Windows lo devuelve a su tamaño", bool(vuelta), f"{ancho()} px")
 
     # Cerrar desde Windows: Alt+F4 sobre el testigo (la ventana activa).
-    navegador = padre(m["pid"])
+    navegador = nav
     t0 = time.monotonic()
     monitor("sendkey alt-f4")
     cerrado = esperar(lambda: not [n for n in marcos() if n["pid"] == m["pid"]], 60, 0.5)

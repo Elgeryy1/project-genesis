@@ -4,6 +4,14 @@ Formato basado en «Keep a Changelog». Versionado semántico cuando haya versio
 
 ## [Sin publicar]
 
+### Añadido (2026-12-05, Fase 4: canal seguro)
+- Cuarentena de descargas del navegador aislado. Copia por el agente de QEMU con la VM tratada como hostil, a `~/.local/share/genesis/cuarentena/<sesión>/` (0700/0600, nombres saneados, límites, manifiesto con SHA-256). Nada pasa a Windows. `prueba-e2e.py --descarga`: 17 de 17 en el G14.
+- `docs/CANAL_SEGURO.md`: canales, autenticación, límites, fuzzing y qué no cruza nunca.
+
+### Corregido (2026-12-05)
+- `AgenteVM.cerrar()` dejaba abierto el descriptor (el fichero de `makefile()`) y bloqueaba el agente de QEMU para cualquier otro cliente.
+- La VM del navegador espera 3 s antes de apagarse al cerrar Chrome, para que el anfitrión recoja las últimas descargas.
+
 ### Añadido (2026-12-05, Fases 2 y 3: dominios dentro de Windows)
 - `tools/shell/genesis-shell`: compositor de Genesis (sway en modo quiosco). Pone Windows a pantalla completa y los dominios flotando encima con su borde; con `--salida HDMI-1` va en un monitor concreto.
 - `services/genesis-lanzador`: protocolo `genesis.sesion/v1` (`api/sesion/genesis.sesion-v1.md`) por vsock, con token por arranque en el SMBIOS, catálogo en el anfitrión, límites y sesión de reserva (abre en 0,2 s).

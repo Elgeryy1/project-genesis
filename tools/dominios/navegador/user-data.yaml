@@ -55,8 +55,9 @@ write_files:
       Environment=XDG_RUNTIME_DIR=/run/navegador
       ExecStartPre=+/bin/sh -c 'modprobe qemu_fw_cfg 2>/dev/null; cat /sys/firmware/qemu_fw_cfg/by_name/opt/genesis/puerto/raw > /run/navegador/puerto'
       ExecStart=/usr/local/bin/genesis-navegador-sesion
-      # Al cerrar Chrome la VM se apaga y el anfitrión borra su disco.
-      ExecStopPost=+/usr/bin/systemctl --no-block poweroff
+      # Al cerrar Chrome la VM se apaga y el anfitrión borra su disco. Antes,
+      # 3 s para que el anfitrión recoja las últimas descargas (cuarentena).
+      ExecStopPost=+/bin/sh -c 'sleep 3; systemctl --no-block poweroff'
 
       [Install]
       WantedBy=multi-user.target

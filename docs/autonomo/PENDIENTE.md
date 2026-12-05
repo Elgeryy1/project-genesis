@@ -20,6 +20,11 @@ Lo aparcado y lo que necesita al propietario, con las órdenes exactas.
 - La VM llega a la LAN (router incluido). Falta un espacio de nombres de red con nftables propio, sin tocar el cortafuegos del anfitrión.
 - Portapapeles: comprobar que lo copiado en Chrome no llega al de GNOME ni a Windows sin pasar por el canal de la Fase 4.
 
+## Descargas en cuarentena (Fase 4)
+- Entregarlas a Windows solo con aprobación del usuario: aviso del agente («Hay una descarga nueva: ¿guardarla en Descargas?») y copia por un canal propio, nunca automática.
+- Análisis antivirus en el anfitrión antes de entregarlas (ClamAV desde los repositorios de Ubuntu, sin firmas de terceros no oficiales).
+- Limpieza de la cuarentena: hoy no se borra nada. Propuesta: 30 días.
+
 ## Ventanas de dominio dentro de Windows (Fase 3)
 - **Orden de apilado.** El marco del dominio siempre está por encima de Windows. Si otra ventana de Windows pasa al frente, Chrome la sigue tapando hasta que se minimiza. Siguiente idea: que el agente avise cuando el testigo deja de estar en primer plano (`WM_ACTIVATE` / `GetForegroundWindow`) y que el anfitrión mande el marco al scratchpad o lo recorte.
 - **Botones duplicados.** Chrome dibuja dentro sus propios botones de minimizar, maximizar y cerrar, además de los de la barra de Windows. Su X funciona (cierra la sesión); los otros dos no hacen nada dentro del marco.

@@ -28,7 +28,7 @@ revisar() {
 revisar tokens 'ghp_[A-Za-z0-9]{20,}|github_pat_|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[bp]-[0-9]|BEGIN [A-Z ]*PRIVATE KEY|AIza[0-9A-Za-z_-]{30}'
 revisar correos '[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+\.[A-Za-z.]{2,}' 'noreply|example\.(com|org)|@openssh\.com|getty@|@redhat\.com|@gmail\.com>?, https|lkml|patchew'
 revisar mac '([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}' '00:00:00:00:00:0|AA:BB:CC:DD:EE:FF'
-revisar rutas-de-usuario '/home/[a-z][a-z0-9_-]*/|C:\\+Users\\+[A-Za-z]' '/home/genesis|Users\\+genesis|Users\\+Public|Users\\+<'
+revisar rutas-de-usuario '/home/[a-z][a-z0-9_-]*/|C:\\+Users\\+[A-Za-z]' '/home/genesis|/home/navegador|Users\\+genesis|Users\\+Public|Users\\+<'
 if [ -r "$PRIV" ]; then
     while IFS= read -r p; do
         [ -n "$p" ] && [ "${p#\#}" = "$p" ] && revisar "patrón privado" "$p"

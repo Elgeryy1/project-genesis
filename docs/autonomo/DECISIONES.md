@@ -53,3 +53,9 @@ Arrancar la VM al pulsar tardaba demasiado.
 
 ## D-A9 — Fases 2 y 3 en la rama fase-3-windows (2026-12-05)
 El compositor (`genesis-shell`, Fase 2) y el agente (Fase 3) se han hecho y probado juntos: el uno sin el otro no se puede probar de extremo a extremo. Van en la rama `fase-3-windows` en vez de en una `fase-2-shell` aparte.
+
+## D-A10 — Descargas: cuarentena en el anfitrión y nada a Windows (2026-12-05)
+- Las descargas se recogen por el agente de QEMU. No hay carpeta compartida: una carpeta compartida daría a la VM una vía de escritura en el anfitrión.
+- La copia la lee el anfitrión con límites. Va a una carpeta 0700 del usuario, sin permiso de ejecución.
+- Entregar a Windows queda para un canal con aprobación del usuario (PENDIENTE). Así no hay ningún camino automático de Internet a Windows.
+- El cliente del agente conecta y suelta en cada revisión, porque el agente de QEMU solo atiende a uno a la vez.

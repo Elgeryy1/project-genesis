@@ -174,7 +174,7 @@ Todas las funciones marcadas «Prototipo» funcionan contra el backend simulado 
 | DOM-3 | Diseñado | Fase 2: GPU-2 + D6 |
 | DOM-4 | Diseñado | |
 | DOM-5 | Diseñado | |
-| DOM-6 | Prototipo probado (navegador) | 2026-12-05, Fase 1: Chromium en una VM Debian desechable con ventana por waypipe/vsock y borde de color del anfitrión; `tools/dominios/navegador/demo.py` 9 de 9 en el G14 (marco, DNS e Internet, loopback del anfitrión inalcanzable, limpieza total al cerrar). Fase 3 (2026-12-05): se abre desde Inicio de Windows como «Chrome (aislado)» (Google Chrome), con barra de título de Windows y sesión de reserva (0,2 s); `tools/shell/prueba-e2e.py` 16 de 16. Falta: aislar la LAN, portapapeles, orden de apilado frente a otras ventanas de Windows. `DOMINIO_NAVEGADOR.md` |
+| DOM-6 | Prototipo probado (navegador) | 2026-12-05, Fase 1: Chromium en una VM Debian desechable con ventana por waypipe/vsock y borde de color del anfitrión; `tools/dominios/navegador/demo.py` 9 de 9 en el G14 (marco, DNS e Internet, loopback del anfitrión inalcanzable, limpieza total al cerrar). Fase 3 (2026-12-05): se abre desde Inicio de Windows como «Chrome (aislado)» (Google Chrome), con barra de título de Windows y sesión de reserva (0,2 s); `tools/shell/prueba-e2e.py` 16 de 16. Fase 4 (2026-12-05): las descargas van a una cuarentena del anfitrión y nunca a Windows (`CANAL_SEGURO.md`); `prueba-e2e.py --descarga` 17 de 17. Falta: aislar la LAN, portapapeles, orden de apilado frente a otras ventanas de Windows. `DOMINIO_NAVEGADOR.md` |
 | DOM-7 | Diseñado | |
 
 ### Operación

@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Pruebas de genesis_navegador (sin VM: órdenes, configuración y limpieza)."""
+import hashlib
 import io
+import json
+import shutil
+import stat
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -198,3 +203,125 @@ class SinEjecutar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VMFalsa:
+    """Agente de QEMU falso: lo que devuelve lo decide la prueba (VM hostil)."""
+
+    def __init__(self, ficheros: dict[str, bytes], mentir_tam: dict[str, int] | None = None):
+        self.ficheros = ficheros
+        self.mentir = mentir_tam or {}
+
+    def listar(self, carpeta):
+        return [(n, self.mentir.get(n, len(d))) for n, d in self.ficheros.items()]
+
+    def leer(self, ruta, escribir, limite):
+        d = self.ficheros[ruta.rsplit("/", 1)[1]]
+        total = 0
+        for i in range(0, len(d), 4):
+            total += len(d[i:i + 4])
+            if total > limite:
+                raise gn.ErrorSesion("el fichero supera el límite")
+            escribir(d[i:i + 4])
+        return total
+
+
+class Descargas(unittest.TestCase):
+    def setUp(self):
+        self.raiz = Path(tempfile.mkdtemp()) / "cuarentena"
+
+    def tearDown(self):
+        shutil.rmtree(self.raiz.parent, ignore_errors=True)
+
+    def test_nombres_seguros(self):
+        u: set[str] = set()
+        self.assertEqual(gn.nombre_seguro("informe.pdf", u), "informe.pdf")
+        self.assertEqual(gn.nombre_seguro("Informe.PDF", u), "Informe (1).PDF")
+        for malo in ["../../etc/passwd", ".bashrc", "a;rm -rf ~;.sh", "x\x00y", "‮gnp.exe", "", "....", "a" * 500]:
+            n = gn.nombre_seguro(malo, u)
+            self.assertNotIn("/", n)
+            self.assertFalse(n.startswith("."), n)
+            self.assertLessEqual(len(n), 130)
+            self.assertTrue(n)
+            self.assertNotIn(";", n)
+            self.assertNotIn("‮", n)
+
+    def test_listado_hostil(self):
+        datos = b"10/bueno.txt\x00x/malo\x0012/\x00" + b"5/../x\x00" + b"7/con/barra\x003/ok\x01\x00" + b"9/\xff\xfe\x00"
+        self.assertEqual(gn.parsear_listado(datos), [("bueno.txt", 10)])
+
+    def test_copia_con_manifiesto_y_sin_permiso_de_ejecucion(self):
+        q = gn.Cuarentena(self.raiz, "s1", registro=io.StringIO())
+        vm = VMFalsa({"setup.exe": b"MZ" + b"\x00" * 30, "..;rm -rf ~.sh": b"#!/bin/sh\n"})
+        nuevos = q.revisar(vm)
+        self.assertEqual(len(nuevos), 2)
+        d = self.raiz / "s1"
+        self.assertEqual(stat.S_IMODE(d.stat().st_mode), 0o700)
+        for f in d.iterdir():
+            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600, f)
+            self.assertEqual(f.parent, d)
+        man = [json.loads(l) for l in (d / "manifiesto.jsonl").read_text().splitlines()]
+        exe = next(m for m in man if m["original"] == "setup.exe")
+        self.assertEqual(exe["sha256"], hashlib.sha256(b"MZ" + b"\x00" * 30).hexdigest())
+        # Una segunda revisión no copia otra vez lo mismo.
+        self.assertEqual(q.revisar(vm), [])
+
+    def test_limites_de_tamano(self):
+        q = gn.Cuarentena(self.raiz, "s2", registro=io.StringIO())
+        # La VM dice que el fichero es pequeño pero manda más: se corta.
+        with mock.patch.object(gn, "MAX_FICHERO", 16), mock.patch.object(gn, "MAX_SESION", 100):
+            vm = VMFalsa({"grande.bin": b"x" * 64, "mentiroso.bin": b"y" * 64}, mentir_tam={"mentiroso.bin": 8})
+            self.assertEqual(q.revisar(vm), [])
+        d = self.raiz / "s2"
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["manifiesto.jsonl"])
+        man = [json.loads(l) for l in (d / "manifiesto.jsonl").read_text().splitlines()]
+        self.assertTrue(all("rechazado" in m for m in man))
+
+    def test_fuzz_listado_y_nombres(self):
+        # 20 000 entradas pseudoaleatorias deterministas: nunca excepción, nunca
+        # un nombre con «/», NUL o control, nunca un tamaño negativo.
+        import random
+        r = random.Random(4711)
+        u: set[str] = set()
+        for _ in range(20000):
+            datos = bytes(r.randrange(256) for _ in range(r.randrange(64)))
+            if r.random() < 0.5:
+                datos = str(r.randrange(10 ** 6)).encode() + b"/" + datos + b"\0"
+            for nombre, tam in gn.parsear_listado(datos):
+                self.assertGreaterEqual(tam, 0)
+                self.assertFalse(any(c in nombre for c in "/\0"))
+                n = gn.nombre_seguro(nombre, u)
+                self.assertTrue(n and "/" not in n and not n.startswith("."))
+                self.assertFalse(any(ord(c) < 32 for c in n))
+
+
+class AgenteDeLaVM(unittest.TestCase):
+    def test_cerrar_suelta_el_socket(self):
+        # El agente de QEMU atiende a un cliente a la vez: al cerrar, el otro
+        # extremo tiene que ver el cierre aunque el objeto siga vivo.
+        import socket as so
+        import threading
+        d = Path(tempfile.mkdtemp())
+        ruta = d / "qga.sock"
+        srv = so.socket(so.AF_UNIX)
+        srv.bind(str(ruta))
+        srv.listen(1)
+        cerrado = threading.Event()
+
+        def servidor():
+            c, _ = srv.accept()
+            f = c.makefile("rwb")
+            peticion = json.loads(f.readline())
+            f.write(json.dumps({"return": peticion["arguments"]["id"]}).encode() + b"\n")
+            f.flush()
+            if f.readline() == b"":
+                cerrado.set()
+
+        h = threading.Thread(target=servidor, daemon=True)
+        h.start()
+        vm = gn.AgenteVM(ruta, espera=5)
+        vm.cerrar()
+        self.assertTrue(cerrado.wait(5))
+        del vm
+        srv.close()
+        shutil.rmtree(d)
